@@ -1,5 +1,33 @@
 # Changelog
 
+## [v1.5.0]
+
+Updates no longer ask for a reboot.
+
+### Added
+
+- **hot install on update** (`customize.sh` + `hotinstall.sh`): KernelSU's
+  `MODULE_HOT_INSTALL_REQUEST` takes the new module directory live without a
+  reboot. This module has nothing that only a boot can apply — no `system/`, no
+  `system.prop`, no `initrc`, no `preinit` — so the install only forces one when
+  it has to: a first install (nothing is running yet) or a MAJOR version bump
+  (the release step allowed to change configs, paths or the boot contract).
+  Older KernelSU without hot install support falls back to the reboot it always
+  did, and says so in the installer output
+- `hotinstall.sh` runs after the swap: stops the old maintenance loop (KernelSU
+  does not do that, and the loop keeps executing old code from the moved-aside
+  directory), clears the staging dir and lock a mid-snapshot `TERM` can leave
+  behind, resyncs the cron schedules against the new script names, then starts
+  the new loop
+- `NESUSFSM_SKIP_SETTLE=1` lets that start skip the 120s boot settle delay —
+  the system is already up, there is nothing to wait for
+
+### Note
+
+Configs in `/data/adb/nesusfsm` are never touched by an install, hot or not.
+`sepolicy.rule` rules and `/system` mounts would only refresh on a reboot, and
+this module has neither.
+
 ## [v1.4.0]
 
 Audit round: the bugs found by reading the whole tree, plus a real build/release

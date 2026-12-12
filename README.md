@@ -40,13 +40,28 @@ yourself (`chmod 755`). The module will not fetch it for you.
 ## Install
 
 1. Flash the zip in KernelSU Manager
-2. Reboot
+2. Reboot — first install only
 3. Check status: `nesusfsm --status`, or open the WebUI
 
 Existing configs in `/data/adb/nesusfsm/` are never overwritten silently: on an
 update the installer keeps them unless you hold **volume down** within 6 seconds
 and then confirm with **volume up**. Doing nothing keeps your configs and never
 aborts the install.
+
+### Updates do not need a reboot
+
+This module has nothing that only a boot can apply — no `system/`, no
+`system.prop`, no `initrc`, no `preinit`. On KernelSU with hot install support
+the installer therefore asks for `MODULE_HOT_INSTALL_REQUEST`, the new files
+replace `/data/adb/modules/nesusfsm` live, and `hotinstall.sh` stops the old
+maintenance loop, resyncs the cron schedules and starts the new one. The manager
+shows no reboot prompt.
+
+It still asks for one when a reboot is genuinely implied: a **first install**
+(nothing is running yet) or a **MAJOR** version bump (the release step allowed to
+change configs, paths or the boot contract). On an older KernelSU without hot
+install the update falls back to the classic staged install and the prompt says
+why.
 
 ## Config files
 

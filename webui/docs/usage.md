@@ -12,6 +12,12 @@
 
 Install the zip in your root manager, reboot once, then open the module's WebUI from the manager.
 
+Updates do **not** need that reboot when your KernelSU supports hot install: the
+new files go live, the old maintenance loop is stopped and the new one started,
+and your configs stay as they are. A reboot is still asked for on a first install
+and on a MAJOR version bump. If the update changed how something is applied,
+press Action once to reapply everything.
+
 ## Where things live
 
 | Path | What it is |

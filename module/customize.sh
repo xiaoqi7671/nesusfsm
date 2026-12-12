@@ -135,6 +135,55 @@ cp -f "$MODPATH/module.prop" "$MODPATH/module.prop.baseline" 2>/dev/null
 chmod 755 "$MODPATH/nesusfsm.sh"
 chmod 644 "$MODPATH/post-fs-data.sh" "$MODPATH/service.sh" "$MODPATH/uninstall.sh" 2>/dev/null
 
+# --- hot install ---------------------------------------------------------
+# This module owns no /system files, no system.prop, no initrc and no preinit:
+# everything it does is runtime work driven by ksu_susfs. An update can
+# therefore take over immediately instead of ending in a reboot. First install
+# keeps the reboot (nothing is running yet) and so does a MAJOR bump, the one
+# release step allowed to change configs, paths or the boot contract.
+OLD_MODULE_DIR=/data/adb/modules/nesusfsm
+HOT_UPDATE=false
+HOT_WHY=""
+old_ver=""
+new_ver=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -n1)
+
+if [ -f "$OLD_MODULE_DIR/module.prop" ] && [ -d "$PERSISTENT_DIR" ]; then
+	old_ver=$(sed -n 's/^version=//p' "$OLD_MODULE_DIR/module.prop" 2>/dev/null | head -n1)
+	old_major=${old_ver#v}
+	old_major=${old_major%%.*}
+	new_major=${new_ver#v}
+	new_major=${new_major%%.*}
+
+	if [ "$KSU_HAS_HOT_INSTALL" != "true" ]; then
+		HOT_WHY="this KernelSU has no hot install support"
+	elif [ -z "$old_major" ] || [ "$old_major" != "$new_major" ]; then
+		HOT_WHY="major change ($old_ver -> $new_ver) may touch configs or paths"
+	else
+		HOT_UPDATE=true
+	fi
+fi
+
+# anything that only a boot can apply disqualifies a hot install
+for part in system system.prop initrc preinit post-mount.sh; do
+	if [ -e "$MODPATH/$part" ]; then
+		HOT_UPDATE=false
+		HOT_WHY="the new version carries $part"
+	fi
+done
+
+if $HOT_UPDATE; then
+	chmod 755 "$MODPATH/hotinstall.sh"
+	export MODULE_HOT_INSTALL_REQUEST=true
+	export MODULE_HOT_RUN_SCRIPT=hotinstall.sh
+	ui_print "[+] hot install: $old_ver -> $new_ver, no reboot needed"
+	ui_print "[*] your configs in $PERSISTENT_DIR stay untouched"
+elif [ -n "$old_ver" ]; then
+	ui_print "[*] reboot to apply: $HOT_WHY"
+fi
+# --- end hot install ---
+
+------------------------------------------------
+
 if [ -d "$DEST_BIN_DIR" ]; then
 	ui_print "[+] creating symlink in $DEST_BIN_DIR"
 	ln -sf "/data/adb/modules/nesusfsm/nesusfsm.sh" "$DEST_BIN_DIR/nesusfsm"

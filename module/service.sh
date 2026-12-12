@@ -16,8 +16,9 @@ done
 # if boot-completed never fired, unblock the status updater here
 [ "$(boot_stage)" = "early" ] && set_boot_stage late
 
-# let the system settle before the first disk touch
-sleep "$(cfg_get STATUS_MIN_UPTIME 120)"
+# let the system settle before the first disk touch; a hot install clears this,
+# the system is already past boot and there is nothing to wait for
+[ "${NESUSFSM_SKIP_SETTLE:-0}" = "1" ] || sleep "$(cfg_get STATUS_MIN_UPTIME 120)"
 
 sh "$MODDIR/nesusfsm.sh" --self-heal >/dev/null 2>&1
 sh "$MODDIR/nesusfsm.sh" --backup boot >/dev/null 2>&1
