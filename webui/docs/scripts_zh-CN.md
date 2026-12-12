@@ -1,0 +1,139 @@
+# NeSuSFSM — 脚本
+
+脚本是 `/data/adb/nesusfsm/scripts/user` 里的 `.lua` 文件。它**不**由系统 shell 执行：
+模块自带的 Lua 5.4.9 会启动一个宿主，只交给脚本一张白名单函数表，别的什么都没有。
+没有 `io`、没有 `os.execute`、没有 `require`、没有 `load`、没有 `debug`——想用它们，
+脚本会当场失败，而不是想办法绕过去。
+
+`.sh` 一律不执行。旧版本留下的 `.sh` 要么被删（1.5.x 自带的那五个），
+要么挪进 `scripts/legacy/`（你自己的）。文件留着，但永远不会被运行。
+
+## 文件长什么样
+
+```lua
+-- 注释照旧
+meta{ name = "隐藏我的工具", author = "me", desc = "一句话说明它做什么",
+      tags = "hiding, tools", scratch = "persist", core = ">=1.1.0.0" }
+
+require_core(">=1.1.0.0")
+
+local function main()
+    hide_path_loop("/data/local/tmp/tools")
+end
+
+main()
+```
+
+| 字段 | 含义 |
+| --- | --- |
+| `name` | UserHub 列表里的标题，留空就用文件名 |
+| `author` | 显示在标题下面 |
+| `desc` | 一行说明。**这就是你授权前要看的东西** |
+| `tags` | 逗号分隔，供 UserHub 的标签筛选使用 |
+| `scratch` | `"persist"` 表示这个脚本的私有草稿区跨次保留；不写就是每轮清空 |
+| `core` | 这个脚本能接受的最老 core，写法与 `require_core` 相同 |
+| `stage` | 自由文本提示，仅供阅读：真正在哪个阶段运行由注册表决定，不由脚本决定 |
+
+这几个字段可以在 WebUI 里用表单改（脚本卡片上的齿轮按钮）。它只动 `meta{}` 块，
+文件其它部分一个字节都不碰；而且**只改这个块不会作废你已经给的授权**。
+
+## 脚本能拿到什么
+
+| 调用 | 作用 | 动到什么 |
+| --- | --- | --- |
+| `get(key[, default])` | 读 `config.txt` 的一个值 | 什么都不动 |
+| `set(key, value)` | 写 `config.txt` 的一个值 | 配置目录 |
+| `add(list, value)` | 往五个配置列表之一追加，自动去重 | 配置目录 |
+| `add_many(list, {...})` | 一次追加多条，去重 | 配置目录 |
+| `apply(cmd, ...)` | 原样调用 `ksu_susfs` | 只动内核 |
+| `hide_path` / `hide_path_loop` / `hide_map` / `kstat` / `kstat_static` / `open_redirect` / `set_uname` / `hide_mnts` / `enable_log` / `avc_spoof` | 上面那些调用的具名包装 | 只动内核 |
+| `set_cmdline_text(text)` | 暂存文本，再交给 `set_cmdline_or_bootconfig` | 只动内核 |
+| `read` / `exists` / `list` / `find` / `prop` / `kmi` | 只读查询 | 什么都不动 |
+| `remove(path)` | 删文件，**只允许** `/storage`、`/sdcard`、`/data/media`、`/data/local/tmp`、`/dev` | 共享存储 |
+| `save` / `recall` / `files` | 这个脚本的私有草稿区 | `scripts/scratch/priv/...` |
+| `publish` / `fetch` / `shared_files` | 整轮共享的草稿区 | `scripts/scratch/shared` |
+| `util.*` | `trim`、`split`、`join`、`read_lines`、`write_lines` 等 | 什么都不动 |
+| `log` / `warn` | 往运行日志写一行 | 只写日志 |
+| `core.id` / `core.dir` / `core.version` | 当前脚本的身份信息 | 什么都不动 |
+
+可写的列表只有 `sus_paths`、`sus_paths_loop`、`sus_maps`、`kstat_paths`、
+`open_redirect` 五个。别的名字——包括脚本注册表文件、以及任何带 `/` 或 `..`
+的名字——直接报错。脚本因此既走不出配置目录，也没法给自己加一个开机阶段。
+
+`apply` **只推内核**，绝不写配置文件——内置脚本就是这么做的，所以重启后按配置
+重新应用一遍，结果和上次一模一样。`add` 和 `set` 是通往配置目录的唯一入口，
+也是授权界面上会重点提示你的那几条。
+
+内核调用和配置写入都是**先排队，脚本干净跑完才一起生效**。跑到一半死掉的脚本
+什么都不会改：不会出现"列表写了一半"的状态。
+
+## 语法差异
+
+这就是 Lua：`if … then … end`、`for i = 1, n do … end`、`local` 是你常用的；
+`..` 拼字符串，`%s` 是 `string.format` 的占位符。shell 里的写法**几乎**都在，
+但不完全一样：
+
+| shell | 这里的写法 |
+| --- | --- |
+| `if [ -f "$p" ]; then` | `if exists(p) then` |
+| `for p in ${list[@]}` | `for _, p in ipairs(list("sus_paths.txt")) do` |
+| `$(cat file)` | `read("file")` |
+| `echo x >> file` | `add("sus_paths.txt", x)` |
+| `ksu_susfs add_sus_path /x` | `hide_path("/x")` 或 `apply("add_sus_path", "/x")` |
+| `$1 $2` | 函数的参数 |
+
+没有管道、没有 `|`、没有反引号、没有通配符展开。要解析文本就 `read` 回来
+再用 `string.gmatch`。
+
+## 授权
+
+用户脚本在你授权这个文件之前不会运行。UserHub 会先给你静态审查结果——
+它能调用的每一个函数、行号、字面参数，加上它自己声明的草稿区策略——
+授权和文件的 md5 绑定。
+
+改一行代码，授权就没了，脚本回到"待授权"。只改 `meta{}` 里的名字、标签、
+scratch，授权保留，因为代码一个字节都没变。
+
+自带的那五个脚本在仓库里审过，不需要你授权。
+
+## 草稿区
+
+| 区域 | 路径 | 生命周期 |
+| --- | --- | --- |
+| 私有 | `scripts/scratch/priv/<scope>/<脚本 ID>/` | 每轮开始清空，除非脚本自己声明 `scratch = "persist"` |
+| 公共 | `scripts/scratch/shared/` | 永远只有一轮：开始时空的，结束时删掉 |
+
+目录名取自脚本 ID，不取自脚本内容；`scripts/` 以外没有任何地方可写。
+生命周期是**作者**的决定：只有写脚本的人知道它往那里存什么。没有用户开关，
+审查界面会告诉你作者声明了什么。
+
+## 阶段与预算
+
+| 阶段 | 在哪注册 | 预算 |
+| --- | --- | --- |
+| post-fs-data（早期） | `scripts_postfs.txt` | 10 秒 |
+| boot-completed | `scripts_bootcompleted.txt` | 60 秒 |
+| cron / 手动 | `scripts_cron.txt`、"运行"按钮 | 120 秒 |
+
+每次运行内存上限 24 MB。撞到任一限制就整个中止，什么都不生效。同一个脚本在
+早期和晚期都注册就会跑两次；早期那段写短一点，也别在那里碰文件，内核还没起来。
+
+## 命令行
+
+```sh
+su -c 'nesusfsm --scripts-json'                  # 脚本清单，JSON
+su -c 'nesusfsm --review /data/adb/nesusfsm/scripts/user/x.lua'
+su -c 'nesusfsm --approve /data/adb/nesusfsm/scripts/user/x.lua'
+su -c 'nesusfsm --revoke  /data/adb/nesusfsm/scripts/user/x.lua'
+su -c 'nesusfsm --set-script-meta <file> name "新标题"'
+su -c 'nesusfsm --run-script /data/adb/nesusfsm/scripts/user/x.lua'
+su -c 'nesusfsm --purge-legacy'                  # 清掉旧的 .sh
+```
+
+`--run-script` 只收 `.lua`，而且只认脚本目录里的文件。
+
+## core 版本
+
+core 的 API 版本是四段：破坏性变更、新增、破坏性修复、修复——从左往右比，
+缺的段按 0 算。脚本可以用 `require_core(">=1.1.0.0")` 声明最低要求，
+版本不够时直接报错，而不是去调用一个不存在的函数。

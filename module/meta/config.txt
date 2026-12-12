@@ -46,6 +46,7 @@ status_min_uptime: seconds of uptime before ANY status write is allowed
   (default 120). Writing module.prop during early boot is what corrupts it
   after a crash, so this gate is not optional.
 
-private script scratch area: run = wiped at the start of every run (default),
-persist = kept across reboots. this is a per-area setting, never per file.
+script scratch areas are not configured here: a script declares
+  meta{ scratch = "persist" }
+when its private area must survive a run, and has no say over anything else.
 the public area (scripts/scratch/shared) is always a single run.

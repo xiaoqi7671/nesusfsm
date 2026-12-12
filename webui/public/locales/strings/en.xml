@@ -34,6 +34,19 @@
     <string name="global_close">Close</string>
     <string name="global_cancel">Cancel</string>
     <string name="global_confirm">Confirm</string>
+    <string name="global_save">Save</string>
+    <string name="userhub_script_info">Script Info</string>
+    <string name="userhub_approval_revoked">Saved. The code changed, so this script needs approval again.</string>
+    <string name="meta_field_name">Title</string>
+    <string name="meta_field_author">Author</string>
+    <string name="meta_field_desc">Description (one line)</string>
+    <string name="meta_field_tags">Tags (comma separated)</string>
+    <string name="meta_field_tags_hint">hiding, boot, tools</string>
+    <string name="meta_field_scratch">Private scratch area</string>
+    <string name="meta_scratch_run">Wipe it at every run</string>
+    <string name="meta_scratch_persist">Keep it across runs and reboots</string>
+    <string name="meta_scratch_hint">Only the script author decides this: the script declares it, the approval screen shows it.</string>
+    <string name="more_scripts">Scripts</string>
     <string name="global_action">Action</string>
     <string name="global_unsupported">Unsupported</string>
     <!-- Control Panel -->

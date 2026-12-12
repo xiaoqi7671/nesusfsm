@@ -27,7 +27,7 @@ versionCode=$(grep versionCode $MODDIR/module.prop | sed 's/versionCode=//g' )
 
 # machine-readable modes must emit nothing but JSON on stdout
 case "$1" in
-	--backups-json|--backup-status-json|--scripts-json|--review|--meta|--set-config) NO_BANNER=1 ;;
+	--backups-json|--backup-status-json|--scripts-json|--review|--meta|--set-config|--set-script-meta) NO_BANNER=1 ;;
 esac
 
 [ -z "$WEBUI_QUIET" ] && [ "${NO_BANNER:-0}" != "1" ] && banner
@@ -243,6 +243,22 @@ run_script() {
 	esac
 	[ -f "$script" ] || { echo "[x] script not found: $script"; exit 1; }
 	[ -r "$script" ] || { echo "[x] script not readable: $script"; exit 1; }
+
+	# the same gate the boot stages use. without it, cron and a root shell
+	# would run a script whose approval was revoked by an edit, which is
+	# exactly what the approval is there to prevent.
+	case "$script" in
+		"$MODDIR/scripts"/*) : ;;
+		*)
+			if ! is_trusted "$script"; then
+				echo "[!] not approved yet, not running: $(basename "$script")"
+				echo "[!] review it with: nesusfsm --review $script"
+				echo "[!] approve it with: nesusfsm --approve $script"
+				exit 3
+			fi
+			;;
+	esac
+
 	echo "[>] running $script"
 	run_lua_script "$script" manual
 	echo "[*] exit code: $?"
@@ -578,18 +594,21 @@ scripts_json() {
 		_meta=$("$LUA_BIN" "$CORE_DIR/host.lua" --describe "$_f" 2>/dev/null)
 		case "$_meta" in
 			'{"ok":true'*) : ;;
-			*) _meta='{"ok":false,"id":"","name":"","desc":"","stage":"","core":"","tags":""}' ;;
+			*) _meta='{"ok":false,"id":"","name":"","author":"","desc":"","stage":"","core":"","tags":"","scratch":""}' ;;
 		esac
 		_appr=false
 		if [ "$_scope" = "bundled" ]; then _appr=true; elif is_trusted "$_f"; then _appr=true; fi
+		# mtime is what the "recently modified" sort needs; a phone without
+		# stat -c still works, it just sorts everything as equally old
+		_mt=$(stat -c %Y "$_f" 2>/dev/null || echo 0)
 		_in_postfs=false; _in_boot=false; _in_cron=false
 		[ -f "$POSTFS_SCRIPTS_FILE" ] && grep -qxE "(bundled:|user:)?$_b" "$POSTFS_SCRIPTS_FILE" && _in_postfs=true
 		[ -f "$BOOTCOMPLETED_SCRIPTS_FILE" ] && grep -qxE "(bundled:|user:)?$_b" "$BOOTCOMPLETED_SCRIPTS_FILE" && _in_boot=true
 		[ -f "$CRON_SCRIPTS_FILE" ] && grep -qE "(^| )$_b$" "$CRON_SCRIPTS_FILE" && _in_cron=true
 		[ "$_first" = "1" ] || printf ','
 		_first=0
-		printf '{"path":"%s","file":"%s","scope":"%s","approved":%s,"postfs":%s,"boot":%s,"cron":%s,"meta":%s}' \
-			"$_f" "$_b" "$_scope" "$_appr" "$_in_postfs" "$_in_boot" "$_in_cron" "$_meta"
+		printf '{"path":"%s","file":"%s","scope":"%s","approved":%s,"postfs":%s,"boot":%s,"cron":%s,"mtime":%s,"meta":%s}' \
+			"$_f" "$_b" "$_scope" "$_appr" "$_in_postfs" "$_in_boot" "$_in_cron" "${_mt:-0}" "$_meta"
 	done
 	printf ']\n'
 }
@@ -682,6 +701,58 @@ revoke_script() {
 	echo "[+] approval withdrawn: $(basename "$_path")"
 }
 
+# the WebUI edits name/author/desc/tags/scratch here instead of running sed on
+# the file: a value can hold commas, quotes or braces and the block still has to
+# parse. touching only the meta block is not a code change, so an approval the
+# user already gave survives it; change anything outside the block and the
+# script goes back to "needs approval".
+set_script_meta() {
+	_file="$1"; _key="$2"; _val="$3"
+
+	case "$_file" in
+		"$USER_LUA_DIR"/*.lua) : ;;
+		*) echo "[x] only your own scripts can be edited: $_file"; return 1 ;;
+	esac
+	case "$_file" in *..*) echo "[x] bad path: $_file"; return 1 ;; esac
+	[ -f "$_file" ] || { echo "[x] script not found: $_file"; return 1; }
+
+	case "$_key" in
+		name|author|desc|tags|scratch) : ;;
+		*) echo "[x] unknown meta field: $_key"; return 1 ;;
+	esac
+	if [ "$_key" = "scratch" ]; then
+		case "$_val" in
+			run|persist) : ;;
+			*) echo "[x] scratch must be run or persist"; return 1 ;;
+		esac
+	fi
+
+	[ -x "$LUA_BIN" ] || { echo "[x] lua runtime missing: $LUA_BIN"; return 1; }
+
+	mkdir -p "$STATE_DIR" 2>/dev/null
+	_t1="$STATE_DIR/.meta.$$.1"; _t2="$STATE_DIR/.meta.$$.2"
+
+	"$LUA_BIN" "$CORE_DIR/metaedit.lua" body "$_file" > "$_t1" 2>/dev/null
+	_before=$(_hash_one "$_t1")
+	_trusted=0
+	is_trusted "$_file" && _trusted=1
+
+	"$LUA_BIN" "$CORE_DIR/metaedit.lua" set "$_file" "$_key" "$_val" || { rm -f "$_t1"; return 1; }
+
+	"$LUA_BIN" "$CORE_DIR/metaedit.lua" body "$_file" > "$_t2" 2>/dev/null
+	_after=$(_hash_one "$_t2")
+	rm -f "$_t1" "$_t2"
+
+	if [ "$_trusted" = "1" ] && [ "$_before" = "$_after" ]; then
+		approve_script "$_file" >/dev/null 2>&1
+		echo "[=] meta updated, approval kept (code unchanged)"
+	elif [ "$_trusted" = "1" ]; then
+		echo "[!] meta updated, but the code changed too - approve it again"
+	else
+		echo "[+] meta updated: $_key"
+	fi
+}
+
 
 # anything shell-script shaped under scripts/ is either a shipped wrapper from
 # 1.5.x or a user script from before 1.6.0. Neither may run any more, and the
@@ -733,7 +804,7 @@ migrate_scripts() {
 		return 0
 	fi
 
-	echo "[+] migrating script layout to $_ver"
+	echo "[+] migrating script layout to the lua layout ($_ver)"
 	snapshot_configs "pre-migrate:$_ver" force >/dev/null 2>&1 && echo "[*] snapshot taken"
 
 	mkdir -p "$USER_SCRIPTS_DIR/legacy" 2>/dev/null
@@ -822,7 +893,7 @@ show_meta() {
 }
 
 show_status() {
-	echo "[*] kernel susfs : $(check_kernel_susfs && echo "CONFIG_KSU_SUSFS=y" || echo "not confirmed")"
+	echo "[*] kernel susfs : $(check_kernel_susfs && echo "yes (config or helper)" || echo "not confirmed")"
 	echo "[*] userspace    : ${SUSFS_BIN}"
 	echo "[*] version      : $(susfs show version 2>/dev/null)"
 	echo "[*] variant      : $(susfs show variant 2>/dev/null)"
@@ -914,6 +985,7 @@ case "$1" in
 	--purge-legacy) purge_legacy_scripts; exit ;;
 	--meta) shift; show_meta "$1"; exit ;;
 	--set-config) shift; set_config "$1" "$2"; exit ;;
+	--set-script-meta) shift; set_script_meta "$1" "$2" "$3"; exit ;;
 	--scripts-json) NO_BANNER=1; scripts_json; exit ;;
 	--review) shift; review_script "$1" "$2"; exit ;;
 	--approve) shift; approve_script "$1"; exit ;;

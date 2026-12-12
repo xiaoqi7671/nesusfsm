@@ -1,4 +1,4 @@
-import { exec } from 'kernelsu-alt';
+import { exec, spawn } from 'kernelsu-alt';
 import { showPrompt, basePath, moduleDirectory, runNesusfsm, updateUIVisibility, formatBracketLine, backupAfterWrite } from '../../utils/util.js';
 import { getString } from '../../utils/language.js';
 import { openEditor } from '../../utils/lazyEditor.js';
@@ -9,7 +9,7 @@ const scriptsDir = `${basePath}/scripts`;
 const pencilIcon = `<svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px"><path d="M200-200h57l391-391-57-57-391 391v57Zm-80 80v-170l528-527q12-11 26.5-17t30.5-6q16 0 31 6t26 18l55 56q12 11 17.5 26t5.5 30q0 16-5.5 30.5T817-647L290-120H120Z"/></svg>`;
 const playIcon = `<svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px"><path d="M320-200v-560l440 280-440 280Z"/></svg>`;
 const trashIcon = `<svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px"><path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z"/></svg>`;
-const tagIcon = `<svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="20px"><path d="M480-160v-80h120l180-240-180-240H160v200H80v-200q0-33 23.5-56.5T160-800h440q19 0 36 8.5t28 23.5l216 288-216 288q-11 15-28 23.5t-36 8.5H480Zm-10-320ZM200-120v-120H80v-80h120v-120h80v120h120v80H280v120h-80Z"/></svg>`
+const infoIcon = `<svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px"><path d="M370-80l-16-128q-13-5-24.5-12T307-235l-119 50L78-375l103-78q-1-7-1-13.5v-27q0-6.5 1-13.5L78-585l110-190 119 50q11-8 23-15t24-12l16-128h220l16 128q13 5 24.5 12t22.5 15l119-50 110 190-103 78q1 7 1 13.5v27q0 6.5-2 13.5l103 78-110 190-118-50q-11 8-23 15t-24 12L590-80H370Zm112-260q58 0 99-41t41-99q0-58-41-99t-99-41q-59 0-99.5 41T342-480q0 58 40.5 99t99.5 41Z"/></svg>`
 const logIcon = `<svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px"><path d="M280-280h280v-80H280v80Zm0-160h400v-80H280v80Zm0-160h400v-80H280v80Zm-80 480q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0-560v560-560Z"/></svg>`;
 
 let scriptCache = [];
@@ -45,27 +45,9 @@ function getSortMode() {
 }
 
 /**
- * Map a sort mode to the ls flags that produce that file order natively.
- * "enabled_first" has no ls equivalent (ls can't know toggle state), so
- * it fetches in default alpha order and gets partitioned in JS instead.
- * @param {string} mode
- * @returns {string} ls flags, e.g. "-1t"
- */
-function lsFlagsForMode(mode) {
-    switch (mode) {
-        case 'name_desc': return '-1r';
-        case 'modified_desc': return '-1t';
-        case 'modified_asc': return '-1tr';
-        case 'name_asc':
-        case 'enabled_first':
-        default: return '-1';
-    }
-}
-
-/**
- * Apply the "enabled first" partition on top of whatever order the
- * scripts already arrived in (ls already handled name/time ordering
- * server-side; this only reorders by toggle state, which ls can't see).
+ * Order the list. Everything arrives unsorted from --scripts-json, so name and
+ * mtime ordering happen here; "enabled first" keeps that order inside each
+ * half, which is why it is applied last.
  * @param {object[]} scripts
  * @param {string} mode
  * @param {Record<string,string>} postfsStates
@@ -73,12 +55,29 @@ function lsFlagsForMode(mode) {
  * @returns {object[]}
  */
 function sortScripts(scripts, mode, postfsStates, bootcompletedStates) {
-    if (mode !== 'enabled_first') return scripts;
+    const out = [...scripts];
 
+    switch (mode) {
+        case 'name_desc':
+            out.sort((a, b) => b.name.localeCompare(a.name));
+            break;
+        case 'modified_desc':
+            out.sort((a, b) => (b.mtime || 0) - (a.mtime || 0) || a.name.localeCompare(b.name));
+            break;
+        case 'modified_asc':
+            out.sort((a, b) => (a.mtime || 0) - (b.mtime || 0) || a.name.localeCompare(b.name));
+            break;
+        case 'name_asc':
+        default:
+            out.sort((a, b) => a.name.localeCompare(b.name));
+            break;
+    }
+
+    if (mode !== 'enabled_first') return out;
+
+    out.sort((a, b) => a.name.localeCompare(b.name));
     const isEnabled = (s) => (postfsStates[s.name] === 'on') || (bootcompletedStates[s.name] === 'on');
-    const enabled = scripts.filter(isEnabled);
-    const disabled = scripts.filter(s => !isEnabled(s));
-    return [...enabled, ...disabled];
+    return [...out.filter(isEnabled), ...out.filter(s => !isEnabled(s))];
 }
 
 /**
@@ -86,10 +85,9 @@ function sortScripts(scripts, mode, postfsStates, bootcompletedStates) {
  * .lua under scripts/user and the bundled dir, with its meta block and whether
  * this exact content has been approved. No header parsing in JS, one shell
  * call per refresh.
- * @param {string} mode
  * @returns {Promise<{scripts: object[], postfsStates: object, bootcompletedStates: object}>}
  */
-async function listScripts(mode) {
+async function listScripts() {
     const empty = { scripts: [], postfsStates: {}, bootcompletedStates: {} };
     const result = await exec(`sh ${moduleDirectory}/nesusfsm.sh --scripts-json`);
     if (result.errno !== 0 || !result.stdout.trim()) return empty;
@@ -104,9 +102,11 @@ async function listScripts(mode) {
         scope: s.scope,
         approved: !!s.approved,
         title: (s.meta && s.meta.name) || '',
-        author: '',
+        author: (s.meta && s.meta.author) || '',
         desc: (s.meta && s.meta.desc) || '',
+        scratch: (s.meta && s.meta.scratch) || 'run',
         tags: ((s.meta && s.meta.tags) || '').split(',').map(t => t.trim()).filter(Boolean),
+        mtime: Number(s.mtime) || 0,
     }));
 
     const statesFor = (flag) => {
@@ -338,17 +338,20 @@ function escapeForRegex(str) {
 }
 
 /**
- * Rewrite a script's #tags= header line in place with a new
- * comma-separated tag list.
+ * Rewrite one field of a script's meta{} block through the shell, which owns
+ * the string-aware parser and the atomic write. The value travels as its own
+ * argv entry, so spaces, quotes and commas are never re-parsed by a shell.
  * @param {string} name
- * @param {string} tagsCsv - comma-separated, already trimmed
+ * @param {string} key
+ * @param {string} value
  * @returns {Promise<boolean>}
  */
-async function setScriptTags(name, tagsCsv) {
-    const path = `${scriptsDir}/user/${name}`;
-    const escaped = tagsCsv.replace(/[\\/&]/g, '\\$&');
-    const result = await exec(`sed -i "s/^#tags=.*/#tags=${escaped}/" "${path}"`);
-    return result.errno === 0;
+function setScriptMeta(name, key, value) {
+    return new Promise((resolve) => {
+        const child = spawn("sh", [`${moduleDirectory}/nesusfsm.sh`, "--set-script-meta", `${scriptsDir}/user/${name}`, key, value]);
+        child.on('exit', (code) => resolve(code === 0));
+        child.on('error', () => resolve(false));
+    });
 }
 
 /**
@@ -533,9 +536,10 @@ function buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastR
             <md-outlined-icon-button class="script-log-btn" title="${getString('userhub_view_log')}">
                 <md-icon>${logIcon}</md-icon>
             </md-outlined-icon-button>
-            <md-outlined-icon-button class="script-tags-btn" title="${getString('userhub_edit_tags')}">
-                <md-icon>${tagIcon}</md-icon>
-            </md-outlined-icon-button>
+            ${script.scope === 'bundled' ? '' : `
+            <md-outlined-icon-button class="script-tags-btn" title="${getString('userhub_script_info')}">
+                <md-icon>${infoIcon}</md-icon>
+            </md-outlined-icon-button>`}
             <md-outlined-icon-button class="script-delete-btn" title="${getString('userhub_delete')}">
                 <md-icon>${trashIcon}</md-icon>
             </md-outlined-icon-button>
@@ -548,7 +552,9 @@ function buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastR
 
     el.querySelector('.script-edit-btn').onclick = () => openScriptEditor(name);
     el.querySelector('.script-log-btn').onclick = () => viewCronLog(name);
-    el.querySelector('.script-tags-btn').onclick = () => openTagEditor(script);
+    // shipped scripts are replaced on update: there is nothing to edit there
+    const infoBtn = el.querySelector('.script-tags-btn');
+    if (infoBtn) infoBtn.onclick = () => openScriptInfo(script);
     el.querySelector('.script-run-btn').onclick = () => runScriptCard(script);
     el.querySelector('.script-delete-btn').onclick = () => deleteScript(name);
 
@@ -576,7 +582,7 @@ function buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastR
         const type = cronTypeSelect.value;
         const value = type === 'daily' ? cronTimeInput.value : cronNumberInput.value;
         const expr = buildCronExpr(type, value);
-        setCronEntry(name, expr);
+        setCronEntry(regName, expr);
     };
 
     cronTypeSelect.addEventListener('change', () => {
@@ -608,7 +614,7 @@ function markScriptsDirty() {
 
 async function refreshList() {
     const mode = getSortMode();
-    const { scripts, postfsStates, bootcompletedStates } = await listScripts(mode);
+    const { scripts, postfsStates, bootcompletedStates } = await listScripts();
     const cronStates = await getCronStates();
     const cronLastRuns = await getCronLastRuns();
 
@@ -752,7 +758,7 @@ function mountScriptBoxByName(name) {
 
     const postfsState = postfsStateCache[name] || 'off';
     const bootcompletedState = bootcompletedStateCache[name] || 'off';
-    const cronExpr = cronStateCache[name] || '';
+    const cronExpr = cronStateCache[script.scope === 'bundled' ? `bundled:${name}` : name] || '';
     const lastRun = cronLastRunCache[name] || null;
     const box = buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastRun);
     box.dataset.scriptName = name;
@@ -761,49 +767,91 @@ function mountScriptBoxByName(name) {
 }
 
 /**
- * Open the lightweight tag editor for one script (no need to open
- * the full code editor just to add/remove tags).
- * @param {{name:string, tags:string[]}} script
+ * Edit the meta{} block of a script: name, author, description, tags and the
+ * lifetime of its private scratch area. Only the fields that changed are
+ * written, so one dialog does not cost five rewrites.
+ * @param {{name:string, title:string, author:string, desc:string, tags:string[], scratch:string}} script
  * @returns {void}
  */
-function openTagEditor(script) {
-    const dialog = document.getElementById('tag-edit-dialog');
-    const input = document.getElementById('tag-edit-input');
-    input.value = (script.tags || []).join(', ');
+function openScriptInfo(script) {
+    const dialog = document.getElementById('script-info-dialog');
+    const nameEl = document.getElementById('meta-name');
+    const authorEl = document.getElementById('meta-author');
+    const descEl = document.getElementById('meta-desc');
+    const tagsEl = document.getElementById('meta-tags');
+    const scratchEl = document.getElementById('meta-scratch');
+
+    nameEl.value = script.title || '';
+    authorEl.value = script.author || '';
+    descEl.value = script.desc || '';
+    tagsEl.value = (script.tags || []).join(', ');
+    scratchEl.value = script.scratch || 'run';
     dialog.show();
 
-    const saveBtn = document.getElementById('tag-edit-save');
-    const cancelBtn = document.getElementById('tag-edit-cancel');
+    document.getElementById('script-info-cancel').onclick = () => dialog.close();
 
-    saveBtn.onclick = async () => {
-        const tags = input.value.split(',').map(t => t.trim()).filter(Boolean);
-        const ok = await setScriptTags(script.name, tags.join(','));
+    document.getElementById('script-info-save').onclick = async () => {
+        const wanted = {
+            name: nameEl.value.trim(),
+            author: authorEl.value.trim(),
+            desc: descEl.value.trim(),
+            tags: tagsEl.value.split(',').map(t => t.trim()).filter(Boolean).join(','),
+            scratch: scratchEl.value,
+        };
+        const current = {
+            name: script.title || '',
+            author: script.author || '',
+            desc: script.desc || '',
+            tags: (script.tags || []).join(','),
+            scratch: script.scratch || 'run',
+        };
+
         dialog.close();
+        let ok = true;
+        for (const key of Object.keys(wanted)) {
+            if (String(current[key]) === String(wanted[key])) continue;
+            if (!(await setScriptMeta(script.name, key, wanted[key]))) ok = false;
+        }
         if (ok) {
-            deferredRefresh();
+            showPrompt(getString('global_saved', script.name));
         } else {
             showPrompt(getString('global_save_fail'), false);
         }
+        deferredRefresh();
     };
-    cancelBtn.onclick = () => dialog.close();
 }
 
 async function openScriptEditor(name) {
     const path = `${scriptsDir}/user/${name}`;
+    const cached = scriptCache.find(s => s.name === name);
+    const wasApproved = !!(cached && cached.approved);
     const result = await exec(`cat "${path}" 2>/dev/null`);
     const content = result.errno === 0 ? result.stdout : '';
+
+    const fallback = [
+        `-- ${name}`,
+        `meta{ name = "${luaEsc(name.replace(/\.lua$/, ''))}", scratch = "run", core = ">=1.1.0.0" }`,
+        'require_core(">=1.1.0.0")',
+        '',
+        'local function main()',
+        'end',
+        '',
+        'main()',
+        '',
+    ].join('\n');
 
     openEditor(name, content, async (newContent) => {
         // temp file + rename, same reason as the config editor
         const command = `
             cat << 'nesusfsmScriptEOF' > ${path}.tmp
-${newContent.trim() || '#!/system/bin/sh'}
+${newContent.trim() || fallback}
 nesusfsmScriptEOF
-            chmod 755 ${path}.tmp && mv -f ${path}.tmp ${path}`;
+            chmod 644 ${path}.tmp && mv -f ${path}.tmp ${path}`;
         const saveResult = await exec(command);
         if (saveResult.errno === 0) {
             backupAfterWrite(name);
-            showPrompt(getString('global_saved', path));
+            markScriptsDirty();
+            showPrompt(wasApproved ? getString('userhub_approval_revoked') : getString('global_saved', path));
         } else {
             showPrompt(getString('global_save_fail'), false);
             console.error('Failed to save script:', saveResult.stderr);
@@ -823,10 +871,19 @@ async function deleteScript(name) {
     deferredRefresh();
 }
 
+/** Escape a value for a Lua double-quoted string (the template is code). */
+function luaEsc(value) {
+    return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n\t]+/g, ' ');
+}
+
 async function createScript() {
     const dialog = document.getElementById('new-script-dialog');
     const input = document.getElementById('new-script-name');
+    const descInput = document.getElementById('new-script-desc');
+    const scratchSelect = document.getElementById('new-script-scratch');
     input.value = '';
+    descInput.value = '';
+    scratchSelect.value = 'run';
     input.setAttribute('label', getString('userhub_script_name'));
     dialog.show();
 
@@ -849,14 +906,17 @@ async function createScript() {
             return;
         }
 
+        const label = name.replace(/\.lua$/, '');
+        const desc = descInput.value.trim();
+        const scratch = scratchSelect.value;
         const template = [
-            '-- 新脚本：core 提供 get/read/apply/add/hide_* 等函数，没有 io/os',
-            'meta{ name = "", stage = "boot", core = ">=1.0.0.0", desc = "" }',
-            'require_core(">=1.0.0.0")',
+            '-- core 提供 get/read/apply/add/hide_* 等函数，没有 io/os/require',
+            `meta{ name = "${luaEsc(label)}", desc = "${luaEsc(desc)}", scratch = "${luaEsc(scratch)}", core = ">=1.1.0.0" }`,
+            'require_core(">=1.1.0.0")',
             '',
             'local function main()',
-            '    -- example: apply("add_sus_path", "/data/recovery")',
-            '    log("hello from %s", core.id)',
+            '    -- 例：apply("add_sus_path", "/data/recovery")',
+            '    log("hello from " .. core.id)',
             'end',
             '',
             'main()',
@@ -965,6 +1025,23 @@ function deferredRefresh() {
             if (loading) loading.style.display = 'none';
         }, 0);
     });
+}
+
+const plusIcon = `<svg xmlns="http://www.w3.org/2000/svg" height="34px" viewBox="0 -960 960 960" width="34px"><path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z"/></svg>`;
+const importIcon = `<svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px"><path d="M480-337 287-530l43-43 120 120v-307h60v307l120-120 43 43-193 193ZM220-160q-24 0-42-18t-18-42v-143h60v143h520v-143h60v143q0 24-18 42t-42 18H220Z"/></svg>`;
+
+/**
+ * The two FABs on this page are shared with the other tabs, so their glyph and
+ * title are set here: plus = new script, import = pick a file.
+ * @returns {void}
+ */
+function setFabIcons() {
+    const actionIcon = document.querySelector('#action-btn md-icon');
+    const forceUpdateIcon = document.querySelector('#force-update-btn md-icon');
+    if (actionIcon) actionIcon.innerHTML = plusIcon;
+    if (forceUpdateIcon) forceUpdateIcon.innerHTML = importIcon;
+    document.getElementById('action-btn')?.setAttribute('title', getString('userhub_new_script'));
+    document.getElementById('force-update-btn')?.setAttribute('title', getString('userhub_import_script'));
 }
 
 export function onShow() {

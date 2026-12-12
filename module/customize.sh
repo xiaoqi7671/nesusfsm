@@ -193,8 +193,6 @@ elif [ -n "$old_ver" ]; then
 fi
 # --- end hot install ---
 
-------------------------------------------------
-
 if [ -d "$DEST_BIN_DIR" ]; then
 	ui_print "[+] creating symlink in $DEST_BIN_DIR"
 	ln -sf "/data/adb/modules/nesusfsm/nesusfsm.sh" "$DEST_BIN_DIR/nesusfsm"

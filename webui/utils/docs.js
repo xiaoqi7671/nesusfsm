@@ -13,6 +13,8 @@ import backupEn from '../docs/backup.md?raw';
 import backupZh from '../docs/backup_zh-CN.md?raw';
 import faqEn from '../docs/faq.md?raw';
 import faqZh from '../docs/faq_zh-CN.md?raw';
+import scriptsEn from '../docs/scripts.md?raw';
+import scriptsZh from '../docs/scripts_zh-CN.md?raw';
 import localizeEn from '../docs/localize.md?raw';
 import localizeZh from '../docs/localize_zh-CN.md?raw';
 
@@ -29,6 +31,7 @@ const DOCS = {
     translate: { en: localizeEn, zh: localizeZh },
     usage: { en: usageEn, zh: usageZh },
     hiding: { en: hidingEn, zh: hidingZh },
+    scripts: { en: scriptsEn, zh: scriptsZh },
     backup: { en: backupEn, zh: backupZh },
     faq: { en: faqEn, zh: faqZh },
 };
@@ -160,6 +163,9 @@ export async function setupDocsMenu() {
         },
         hiding: {
             element: 'hiding-content',
+        },
+        scripts: {
+            element: 'scripts-content',
         },
         backup: {
             element: 'backup-content',

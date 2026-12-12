@@ -257,3 +257,34 @@
     line-height: 1.5;
     opacity: 0.65;
 }
+
+/* meta{} form: the fields of a script's header block, one row each */
+.meta-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: min(78vw, 380px);
+}
+
+.meta-field-label {
+    font-size: 0.8rem;
+    opacity: 0.7;
+    margin-bottom: -6px;
+}
+
+.meta-field-hint {
+    margin: 0;
+    font-size: 0.72rem;
+    line-height: 1.5;
+    opacity: 0.6;
+}
+
+.meta-select {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--md-sys-color-outline, #79747e);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+}

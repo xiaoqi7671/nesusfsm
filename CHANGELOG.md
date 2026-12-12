@@ -1,6 +1,68 @@
 # Changelog
 
-## [Unreleased]
+## [v2.0.0]
+
+The first release of the 2.0 script system. User scripts are Lua, run by the
+bundled Lua 5.4.9 inside a whitelist sandbox; `.sh` is never executed. The two
+`1.6.x` tags were renumbered to `2.0.0-rc1` / `2.0.0-rc2` — see `VERSIONING.md`:
+they replaced the whole runtime, and both shipped without their bundled scripts.
+
+### Added
+
+- **`meta{}` editor in the UserHub**: the gear button on a script opens a form
+  for name, author, description, tags and the private scratch policy, instead of
+  hand-editing the block. Only the fields that changed are rewritten, through
+  `--set-script-meta` and a string-aware parser, so a value may contain commas,
+  quotes or braces
+- **`--set-script-meta <file> <key> <value>`**, plus `module/core/metaedit.lua`:
+  atomic rewrite of one field of the block. If the bytes outside the block are
+  unchanged, an approval the user already gave survives; change the code and the
+  script goes back to "needs approval"
+- **a Scripts document** (`webui/docs/scripts.md`, `scripts_zh-CN.md`): the API
+  table, the `meta{}` fields, the scratch rules, the shell/Lua translation table
+  and the budgets, moved out of the usage page
+- **`tools/check-core-version.sh`**, wired into the build: four-part core
+  version format, every shipped script must fit the shipped core, and a changed
+  API surface without a bump fails the build
+- `VERSIONING.md`: the numbering rule for both the module version and the core
+  API version, including the renumbering table
+
+### Security
+
+- **`add()` could write outside the config dir**: the list name went straight
+  into a path, so `add("../../..", ...)` created any `.txt` the module could
+  write. Only `sus_paths`, `sus_paths_loop`, `sus_maps`, `kstat_paths` and
+  `open_redirect` are writable now, and anything else is an error
+- **`--run-script` never checked the approval**: the boot stages did, the manual
+  and cron path did not, so a script whose approval was revoked by an edit still
+  ran from cron. It now uses the same gate and exits 3
+
+### Fixed
+
+- editing tags wrote a `#tags=` line that no longer exists in a Lua script, so
+  the button silently did nothing; the meta form replaces it
+- the author field was hardcoded empty in the script list even when the file
+  declared one; `--describe` now returns `author` and `scratch`
+- opening a script that could not be read filled the editor with
+  `#!/system/bin/sh`; the fallback is now a Lua template
+- a script saved from the editor kept mode 755 from the shell era; new and saved
+  scripts are 644, the host is what runs them
+- saving code from the editor now says the approval is gone instead of claiming
+  the file was saved as usual
+- `setFabIcons` was called by the UserHub entry point but had been deleted in a
+  refactor: opening the tab threw, and the new-script and import buttons never
+  got wired. Restored
+- three of the five sort modes did nothing: the list comes from `--scripts-json`
+  in directory order, and the old `ls` flags were gone. `--scripts-json` now
+  carries `mtime`, and name/mtime ordering happens in the page
+- the cron row wrote a bare file name, so a bundled script scheduled from the
+  UserHub could never be resolved; it now uses the `bundled:` registry name
+- `check_susfs_tool` and `check_kernel_susfs` were called by the installer, the
+  early stage and `--status` but no longer existed, so every install printed
+  "not found" and the status line always said "not confirmed"
+- a bare `-----` separator line in `customize.sh` was executed as a command on
+  every install
+
 
 ### Fixed
 
@@ -24,7 +86,7 @@
 - `--purge-legacy`: removes shipped `nesusfsm_*.sh`, parks any other `.sh` in
   `scripts/legacy/`, idempotent, called from the installer and every boot
 
-## [v1.6.1]
+## [v2.0.0-rc2]  (renumbered from v1.6.1)
 
 ### Changed
 
@@ -48,7 +110,7 @@
   UserHub page drives `SCRATCH_PRIVATE_MODE`; new scripts are `.lua` with a
   template; the empty state and import copy no longer talk about `.sh`
 
-## [v1.6.0]
+## [v2.0.0-rc1]  (renumbered from v1.6.0)
 
 ### Changed
 

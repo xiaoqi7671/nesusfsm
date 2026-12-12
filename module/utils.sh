@@ -33,6 +33,29 @@ banner() {
 	echo
 }
 
+# --- preflight, observation only -------------------------------------------
+# these two only look. Nothing here downloads, insmods or enables anything:
+# the whole point of this module is that it never touches the kernel side.
+
+# does the user-space helper exist and answer at all?
+check_susfs_tool() {
+	[ -x "$SUSFS_BIN" ] || return 1
+	"$SUSFS_BIN" show version >/dev/null 2>&1
+}
+
+# is susfs compiled into the running kernel? Android usually ships no
+# /proc/config.gz, so a helper that answers counts as "yes as far as we can
+# tell" - the status line says exactly that instead of pretending to know.
+check_kernel_susfs() {
+	if [ -r /proc/config.gz ] && command -v zcat >/dev/null 2>&1; then
+		zcat /proc/config.gz 2>/dev/null | grep -q '^CONFIG_KSU_SUSFS=y' && return 0
+	fi
+	if [ -r "/boot/config-$(uname -r)" ]; then
+		grep -q '^CONFIG_KSU_SUSFS=y' "/boot/config-$(uname -r)" 2>/dev/null && return 0
+	fi
+	check_susfs_tool
+}
+
 cfg_get() {
 	# cfg_get KEY DEFAULT [FILE]
 	_key="$1"

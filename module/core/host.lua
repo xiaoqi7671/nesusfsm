@@ -8,7 +8,7 @@
 -- the kernel or the config dir is queued first and flushed only when the whole
 -- script finished cleanly. A script that dies half way changes nothing.
 
-local CORE_VERSION = "1.0.0.0"
+local CORE_VERSION = "1.1.0.0"
 local API_LEVEL = 1
 
 local MODDIR = os.getenv("NESUSFSM_MODDIR") or "/data/adb/modules/nesusfsm"
@@ -124,16 +124,33 @@ end
 if describe then
 	local body = read_file(script_path, 256 * 1024) or ""
 	local block = body:match("meta%s*{(.-)}") or ""
+	-- a value may hold an escaped quote, so scan for the closing one
 	local function field(k)
-		local v = block:match(k .. "%s*=%s*\"([^\"]*)\"")
-		return v or ""
+		local _, ke = block:find(k .. "%s*=%s*")
+		local qs = ke and block:find('"', ke, true)
+		if not qs then return "" end
+		local out = {}
+		local i = qs + 1
+		while i <= #block do
+			local c = block:sub(i, i)
+			if c == "\\" then
+				out[#out + 1] = block:sub(i + 1, i + 1)
+				i = i + 2
+			elseif c == '"' then
+				break
+			else
+				out[#out + 1] = c
+				i = i + 1
+			end
+		end
+		return table.concat(out)
 	end
 	local function je(x) return (tostring(x):gsub('[\\"]', '\\%0'):gsub("[\r\n\t]", " ")) end
 	local id = (script_path:gsub(".*/", "")):gsub("%.lua$", "")
 	io.write(string.format(
-		'{"ok":true,"id":"%s","name":"%s","desc":"%s","stage":"%s","core":"%s","tags":"%s"}\n',
-		je(id), je(field("name")), je(field("desc")), je(field("stage")),
-		je(field("core")), je(field("tags"))))
+		'{"ok":true,"id":"%s","name":"%s","author":"%s","desc":"%s","stage":"%s","core":"%s","tags":"%s","scratch":"%s"}\n',
+		je(id), je(field("name")), je(field("author")), je(field("desc")), je(field("stage")),
+		je(field("core")), je(field("tags")), je(field("scratch"))))
 	os.exit(0)
 end
 
@@ -348,17 +365,40 @@ function api.set(key, value)
 	return true
 end
 
+-- the only lists a script may append to. the script registry files are not
+-- here on purpose: a script that could write scripts_postfs.txt would grant
+-- itself a boot stage without the user turning anything on. anything else is
+-- not a list, and ".." in a name is how a sandbox gets walked out of.
+local WRITABLE_LISTS = {
+	sus_paths = true,
+	sus_paths_loop = true,
+	sus_maps = true,
+	kstat_paths = true,
+	open_redirect = true,
+}
+
+local function list_name(v)
+	local n = s(v):gsub("%.txt$", "")
+	n = n:gsub("^%s+", ""):gsub("%s+$", "")
+	if not WRITABLE_LISTS[n] then
+		error("add(): '" .. tostring(v) .. "' is not a writable list (sus_paths, " ..
+			"sus_paths_loop, sus_maps, kstat_paths, open_redirect)", 3)
+	end
+	return n
+end
+
 -- persistent list write (the script "adds" to a config list and it stays)
 function api.add(list, value)
 	if type(value) == "table" then return api.add_many(list, value) end
-	queue[#queue + 1] = { kind = "add", file = s(list):gsub("%.txt$", ""), values = { s(value) } }
+	queue[#queue + 1] = { kind = "add", file = list_name(list), values = { s(value) } }
 	return true
 end
 
 function api.add_many(list, values)
+	local name = list_name(list)
 	local v = {}
 	for i = 1, #values do v[i] = s(values[i]) end
-	queue[#queue + 1] = { kind = "add", file = s(list):gsub("%.txt$", ""), values = v }
+	queue[#queue + 1] = { kind = "add", file = name, values = v }
 	return true
 end
 

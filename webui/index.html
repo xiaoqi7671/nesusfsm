@@ -221,22 +221,49 @@
         <md-dialog id="new-script-dialog">
             <div slot="headline" data-i18n="userhub_new_script"></div>
             <div slot="content">
-                <md-outlined-text-field id="new-script-name" placeholder="my-script.sh" style="width: 100%;"></md-outlined-text-field>
+                <div class="meta-form">
+                    <md-outlined-text-field id="new-script-name" placeholder="my-script.lua" style="width: 100%;"></md-outlined-text-field>
+                    <md-outlined-text-field id="new-script-desc" style="width: 100%;" data-i18n-placeholder="meta_field_desc"></md-outlined-text-field>
+                    <label class="meta-field-label" data-i18n="meta_field_scratch"></label>
+                    <select id="new-script-scratch" class="meta-select">
+                        <option value="run" data-i18n="meta_scratch_run"></option>
+                        <option value="persist" data-i18n="meta_scratch_persist"></option>
+                    </select>
+                </div>
             </div>
             <div slot="actions">
                 <md-text-button id="new-script-cancel" data-i18n="global_cancel"></md-text-button>
                 <md-filled-button id="new-script-create" data-i18n="global_confirm"></md-filled-button>
             </div>
         </md-dialog>
-        <!-- Tag editor (UserHub) -->
-        <md-dialog id="tag-edit-dialog">
-            <div slot="headline" data-i18n="userhub_edit_tags"></div>
+        <!-- Script info (meta{} of a UserHub script) -->
+        <md-dialog id="script-info-dialog">
+            <div slot="headline" data-i18n="userhub_script_info"></div>
             <div slot="content">
-                <md-outlined-text-field id="tag-edit-input" placeholder="performance, privacy, boot" style="width: 100%;"></md-outlined-text-field>
+                <div class="meta-form">
+                    <label class="meta-field-label" for="meta-name" data-i18n="meta_field_name"></label>
+                    <md-outlined-text-field id="meta-name" style="width: 100%;"></md-outlined-text-field>
+
+                    <label class="meta-field-label" for="meta-author" data-i18n="meta_field_author"></label>
+                    <md-outlined-text-field id="meta-author" style="width: 100%;"></md-outlined-text-field>
+
+                    <label class="meta-field-label" for="meta-desc" data-i18n="meta_field_desc"></label>
+                    <md-outlined-text-field id="meta-desc" style="width: 100%;"></md-outlined-text-field>
+
+                    <label class="meta-field-label" for="meta-tags" data-i18n="meta_field_tags"></label>
+                    <md-outlined-text-field id="meta-tags" style="width: 100%;" data-i18n-placeholder="meta_field_tags_hint"></md-outlined-text-field>
+
+                    <label class="meta-field-label" for="meta-scratch" data-i18n="meta_field_scratch"></label>
+                    <select id="meta-scratch" class="meta-select">
+                        <option value="run" data-i18n="meta_scratch_run"></option>
+                        <option value="persist" data-i18n="meta_scratch_persist"></option>
+                    </select>
+                    <p class="meta-field-hint" data-i18n="meta_scratch_hint"></p>
+                </div>
             </div>
             <div slot="actions">
-                <md-text-button id="tag-edit-cancel" data-i18n="global_cancel"></md-text-button>
-                <md-filled-button id="tag-edit-save" data-i18n="global_confirm"></md-filled-button>
+                <md-text-button id="script-info-cancel" data-i18n="global_cancel"></md-text-button>
+                <md-filled-button id="script-info-save" data-i18n="global_save"></md-filled-button>
             </div>
         </md-dialog>
         <!-- Unsaved changes confirmation (shared editor) -->
@@ -300,6 +327,19 @@
             <div slot="content">
                 <div class="documents">
                     <div id="hiding-content"></div>
+                    <div class="credit-marked">Markdown Parser by markedjs/marked</div>
+                </div>
+            </div>
+            <div slot="actions">
+                <md-text-button class="close-btn" data-i18n="global_close"></md-text-button>
+            </div>
+        </md-dialog>
+
+        <md-dialog id="scripts-docs" class="docs">
+            <div slot="headline" data-i18n="more_scripts"></div>
+            <div slot="content">
+                <div class="documents">
+                    <div id="scripts-content"></div>
                     <div class="credit-marked">Markdown Parser by markedjs/marked</div>
                 </div>
             </div>

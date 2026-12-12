@@ -25,7 +25,7 @@
 | `/data/adb/nesusfsm` | **你的配置目录**，唯一需要手动编辑的地方 |
 | `/data/adb/nesusfsm/scripts/user` | 你的脚本，只认 `.lua`，shell 不再执行 |
 | `/data/adb/nesusfsm/scripts/scratch` | 脚本草稿区：`priv/<来源>/<ID>/` 每脚本一份，`shared/` 为单轮共享 |
-| `/data/adb/nesusfsm/scripts/legacy` | 1.6.0 之前的旧 `.sh`，仅保留，永不执行 |
+| `/data/adb/nesusfsm/scripts/legacy` | 2.0.0 之前的旧 `.sh`，仅保留，永不执行 |
 | `/data/adb/nesusfsm/crontabs` | 生成的 crontab，仅在用 cron 时存在 |
 | `/data/adb/nesusfsm_backups` | 快照与 `module.prop` 冷备，故意放在配置目录**之外** |
 | `/data/adb/ksu/bin/nesusfsm` | CLI 的软链，root shell 里可以直接敲 `nesusfsm …` |
@@ -47,7 +47,7 @@
 `nesusfsm --meta sus_paths.txt` 可以打印，界面里在编辑器上方折叠显示。
 这样任何工具的重写都不会再把说明吃掉，文件本身只剩纯数据。
 
-## 配置文件
+## 配置文件说明
 
 全部位于 `/data/adb/nesusfsm`，纯文本，一行一条，`#` 为注释。
 
@@ -99,67 +99,19 @@ su -c 'nesusfsm --self-heal'       # 补回缺失或被截断的配置
 
 **伪装内核版本**：编辑 `uname.txt`，然后 `su -c 'nesusfsm --reload'`。只用 `release=`/`version=` 两个字段；真值在官方系统上跑 `uname -r` / `uname -v` 拿。
 
-**开机跑点东西**：把 `.sh` 放进 `/data/adb/nesusfsm/scripts`，再把文件名加到 `scripts_postfs.txt` 或 `scripts_bootcompleted.txt`。脚本可以带 `#title=`、`#author=`、`#desc=` 头，UserHub 列表会显示。
+**开机跑点东西**：把 `.lua` 放进 `/data/adb/nesusfsm/scripts/user`，然后在 UserHub 里给它打开早期或后期阶段。标题、作者、说明由脚本自己的 `meta{}` 提供，列表会显示。
 
-**定时任务**：在 `scripts_cron.txt` 里加一行 `*/30 * * * * my-job.sh`，然后 `su -c 'nesusfsm --sync-cron-scripts'`。需要 busybox；输出写到 `/data/adb/nesusfsm/cron.log`。
+**定时任务**：在脚本卡片上选"每 30 分钟"（`scripts_cron.txt` 就是这么写出来的），或者手动加一行 `*/30 * * * * my-job.lua` 再 `su -c 'nesusfsm --sync-cron-scripts'`。需要 busybox；输出写到 `/data/adb/nesusfsm/cron.log`。
 
 ## 脚本
 
-脚本现在是 `.lua` 文件，不再交给系统 shell 执行。模块内嵌 Lua 5.4.9，启动一个宿主，
-只把一小份白名单函数给它：没有 `io`、没有 `os.execute`、没有 `require`、没有 `load`、
-没有 `debug`。想用这些的脚本会直接报错，而不是"想办法绕过去"。
+脚本是 `.lua` 文件，由模块内嵌的 Lua 5.4.9 在沙箱白名单里执行，不经过系统 shell：
+没有 `io`、没有 `os.execute`、没有 `require`。写配置走 `set`/`add`，动内核走
+`apply`/`hide_*`，两类调用都排队、只有脚本干净跑完才一起生效。用户脚本在你授权
+这个文件之前不会运行；旧版本留下的 `.sh` 一律不执行。
 
-脚本能用的东西：
-
-| 调用 | 作用 | 会不会写盘 |
-| --- | --- | --- |
-| `get(key[, default])` | 读一个 `config.txt` 的值 | 不写 |
-| `set(key, value)` | 改一个 `config.txt` 的值 | 配置目录 |
-| `add(list, value)` | 往配置列表追加（去重） | 配置目录 |
-| `apply(cmd, ...)` | 直接调用 `ksu_susfs` | 只到内核 |
-| `hide_path` / `hide_path_loop` / `hide_map` / `kstat` / `open_redirect` / `set_uname` / `hide_mnts` / `enable_log` / `avc_spoof` | 上面那些调用的具名包装 | 只到内核 |
-| `set_cmdline_text(text)` | 把文本交给 `set_cmdline_or_bootconfig` | 只到内核 |
-| `read` / `exists` / `list` / `find` / `prop` | 只读查询 | 不写 |
-| `remove(path)` | 删文件，**只能**在 `/storage`、`/sdcard`、`/data/media`、`/data/local/tmp`、`/dev` 之下 | 共享存储 |
-| `save` / `recall` / `files` | 这个脚本自己的私有草稿 | `scripts/scratch/priv/...` |
-| `publish` / `fetch` / `shared_files` | 本轮共享草稿 | `scripts/scratch/shared` |
-
-对内核和配置的调用是**排队后统一提交**的，只有脚本完整跑完才生效。中途报错的脚本
-什么都不会改，不会出现"列表只应用了一半"。
-
-### 授权
-
-用户脚本在你看过并确认之前不会执行。界面会先弹出静态审查结果：它能调用的每一个函数、
-所在行号、字面参数。确认后按文件 md5 记录；你改一行，授权立刻失效，脚本回到"未授权"。
-
-模块自带的五个脚本在仓库里审过，不需要授权。它们只往内核推值，不写任何配置列表，
-所以"机器生成"的清单不会出现在你的配置目录里。
-
-### 草稿区
-
-| 区域 | 路径 | 生命周期 |
-| --- | --- | --- |
-| 私有 | `scripts/scratch/priv/<来源>/<脚本ID>/` | 默认每轮开始清空；脚本自己在 `meta{}` 里声明 `scratch = "persist"` 才跨重启保留 |
-| 公共 | `scripts/scratch/shared/` | 固定单轮：开始时清空，结束时删除 |
-
-目录名由脚本 ID 决定，脚本不能随意指定。生命周期由**脚本作者**决定：
-
-```lua
-meta{ name = "我的脚本", scratch = "persist" }   -- 声明保留；不写就是每轮清空
-```
-
-这个不开放给用户当开关：只有写脚本的人知道里面存了什么。审查报告里会显示这个声明，
-你确认之前就能看到。
-
-### 限制
-
-| 阶段 | 预算 |
-| --- | --- |
-| post-fs-data（早期） | 10 秒 |
-| boot-completed | 60 秒 |
-| cron / 手动 | 120 秒 |
-
-内存上限 24MB/次。超时或超内存直接中止，什么都不应用。
+API 表、`meta{}` 字段、草稿区规则、各阶段预算和 `require_core` 版本规则，
+都在独立的 **脚本** 文档里。
 
 ## 需要知道的限制
 

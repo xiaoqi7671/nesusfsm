@@ -174,4 +174,17 @@
     <string name="userhub_approve_failed">授权没有保存成功。</string>
     <string name="userhub_import_lua_only">只能导入 .lua 脚本，shell 脚本不再执行。</string>
     <string name="config_notes">说明</string>
+    <string name="global_save">保存</string>
+    <string name="userhub_script_info">脚本信息</string>
+    <string name="userhub_approval_revoked">已保存。代码变了，这个脚本需要重新授权。</string>
+    <string name="meta_field_name">标题</string>
+    <string name="meta_field_author">作者</string>
+    <string name="meta_field_desc">说明（一行）</string>
+    <string name="meta_field_tags">标签（逗号分隔）</string>
+    <string name="meta_field_tags_hint">hiding, boot, tools</string>
+    <string name="meta_field_scratch">私有草稿区</string>
+    <string name="meta_scratch_run">每轮开始清空</string>
+    <string name="meta_scratch_persist">跨次、跨重启保留</string>
+    <string name="meta_scratch_hint">只有脚本作者能决定：脚本自己声明，授权界面会显示。</string>
+    <string name="more_scripts">脚本</string>
 </resources>
