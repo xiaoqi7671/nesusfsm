@@ -83,9 +83,18 @@ fi
 # starts copying defaults around. The library is taken from the freshly
 # unpacked module, not from the installed one, so this works on a clean device
 # and on a half-broken install alike.
+# the migration also lands in $PERSISTENT_DIR/.state/install.log: when a device
+# comes back saying "the old .sh are still there", that file is the answer to
+# what the installer actually did (and to what it did not)
+mkdir -p "$PERSISTENT_DIR/.state" 2>/dev/null
+INSTALL_LOG="$PERSISTENT_DIR/.state/install.log"
+: >> "$INSTALL_LOG" 2>/dev/null
 NESUSFSM_LIB="$MODPATH/utils.sh" NESUSFSM_SRC_DIR="$MODPATH" \
 NESUSFSM_ALLOW_CONFIG_SCRIPTS="$ALLOW_CONFIG_SCRIPTS" \
-	sh "$MODPATH/nesusfsm.sh" --migrate 2>&1 | while IFS= read -r l; do ui_print "    $l"; done
+	sh "$MODPATH/nesusfsm.sh" --migrate 2>&1 | while IFS= read -r l; do
+		ui_print "    $l"
+		printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$l" >> "$INSTALL_LOG" 2>/dev/null
+	done
 
 # default is the safe one: an update must never abort or silently replace the
 # user's configs just because nobody was holding the phone
@@ -252,6 +261,18 @@ fi
 if [ -d "$DEST_BIN_DIR" ]; then
 	ui_print "[+] creating symlink in $DEST_BIN_DIR"
 	ln -sf "/data/adb/modules/nesusfsm/nesusfsm.sh" "$DEST_BIN_DIR/nesusfsm"
+fi
+
+# what a shell-layout device should see: nothing left to run. Say the count out
+# loud instead of leaving it to be discovered in a file manager
+_shell_left=0
+for _f in "$PERSISTENT_DIR"/scripts/*.sh "$PERSISTENT_DIR"/scripts/user/*.sh "$MODPATH"/scripts/*.sh; do
+	[ -f "$_f" ] && _shell_left=$((_shell_left + 1))
+done
+if [ "$_shell_left" -gt 0 ]; then
+	ui_print "[!] $_shell_left shell script(s) still on disk - see $INSTALL_LOG"
+else
+	ui_print "[*] no shell scripts left: the .lua layout is in place"
 fi
 
 if [ ! -d "$PERSISTENT_DIR/.webui_config" ] || [ ! -f "$PERSISTENT_DIR/.webui_config/custom.css" ]; then

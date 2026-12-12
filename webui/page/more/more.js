@@ -3,7 +3,6 @@ import { showPrompt, linkRedirect, updateUIVisibility, moduleDirectory, escapeHt
 import { getString } from '../../utils/language.js';
 import { setupDocsMenu } from '../../utils/docs.js';
 import { formatCapturedLogs, capturedLogs, clearCapturedLogs } from '../../utils/log_catcher.js';
-import { exportConfig, restoreConfig } from '../../utils/backup.js';
 
 let languageMenuListener = false;
 /**
@@ -129,8 +128,6 @@ function refreshLogTerminal() {
 function controlPanelEventlistener() {
     const controlPanel = {
         "language-container": openLanguageMenu,
-        "export": exportConfig,
-        "restore": restoreConfig,
         "view-webui-log": openLogViewer,
         "about-container": openAboutDialog,
         "credits-susfs": () => linkRedirect('https://gitlab.com/simonpunk/susfs4ksu'),

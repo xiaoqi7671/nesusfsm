@@ -1,5 +1,39 @@
 # Changelog
 
+## [v2.1.2]
+
+Two things the 2.1.x line got wrong in ways you could see: an install that left the
+old shell layout in place, and two different "backup" buttons that were not the
+same backup.
+
+### Fixed
+
+- **A leftover `.sh` is now swept from every place it can hide.** The purge only
+  looked at the 1.x flat `scripts/` directory, so a shell script that survived in
+  `scripts/user/` — or an old one still sitting in the module's own `scripts/`
+  after a copy-over install — stayed there for good. All three locations are
+  swept on install, on hot install and on every boot; the bodies move to
+  `scripts/legacy/` and the stage lists drop the names
+- **Editing a script can no longer open a blank editor.** The editor rebuilt the
+  path as `scripts/user/<name>` instead of using the path the module reported, so
+  any card whose file lived elsewhere opened an empty document with a template
+  that was never the file. It reads `path` from `--scripts-json`, and says so when
+  there is no file instead of pretending
+- **Shipped scripts have no edit button.** Their files are replaced by the next
+  update; the gear (read-only) is the way to look at them
+- **Install output now says what the migration did**, and keeps saying it:
+  `/data/adb/nesusfsm/.state/install.log` (`nesusfsm --install-log [n]`) plus a
+  closing line with the number of shell scripts left on disk. `--status` also
+  reports `N lua, N stray shell, N in legacy`
+
+### Changed
+
+- **One backup place.** The home page and the More page both carried an
+  export/import pair that tarred the config dir and had nothing to do with the
+  snapshot system, so "backup" meant two different things in two different
+  screens. Both are gone; the backup page gained a *Portable archive* section
+  with the same export/import, next to the snapshots it belongs with
+
 ## [v2.1.1]
 
 A patch release: every entry here is a defect that shipped in v2.1.0, nothing new

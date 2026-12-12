@@ -1,6 +1,7 @@
 import { exec } from 'kernelsu-alt';
 import { moduleDirectory, showPrompt, updateUIVisibility } from '../../utils/util.js';
 import { getString } from '../../utils/language.js';
+import { exportConfig, restoreConfig } from '../../utils/backup.js';
 
 /**
  * Run a nesusfsm.sh flag and return its raw stdout, or '' on failure.
@@ -149,6 +150,17 @@ export function mount() {
     document.getElementById('bk-now-btn').onclick = backupNow;
     document.getElementById('bk-heal-btn').onclick = selfHeal;
     document.getElementById('bk-refresh-btn').onclick = () => Promise.all([renderStatus(), renderList()]);
+    // one file in /storage/emulated/0/Download, and the way back in: the same
+    // buttons that used to sit on the home page, now inside the backup page so
+    // there is one place for "get my config out / put it back"
+    document.getElementById('bk-export-btn').onclick = async () => {
+        await exportConfig();
+        await Promise.all([renderStatus(), renderList()]);
+    };
+    document.getElementById('bk-import-btn').onclick = async () => {
+        await restoreConfig();
+        await Promise.all([renderStatus(), renderList()]);
+    };
 }
 
 export function onShow() {

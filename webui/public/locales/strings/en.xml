@@ -175,6 +175,10 @@
     <string name="backup_heal">Self-heal</string>
     <string name="backup_refresh">Refresh</string>
     <string name="backup_list_title">Snapshot list</string>
+    <string name="backup_archive_title">Portable archive</string>
+    <string name="backup_archive_hint">One tar.gz with the whole config dir (config files, lists, scripts, meta), written to Download/nesusfsm. Snapshots above stay on the device; this file is what you move to another phone.</string>
+    <string name="backup_archive_export">Export to Download</string>
+    <string name="backup_archive_import">Import from a file</string>
     <string name="backup_restore">Restore</string>
     <string name="backup_restore_confirm">Overwrite the current config with %s?</string>
     <string name="backup_empty">No snapshots yet.</string>

@@ -672,9 +672,10 @@ function buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastR
             <md-outlined-icon-button class="script-tags-btn" title="${getString('userhub_script_info')}">
                 <md-icon>${infoIcon}</md-icon>
             </md-outlined-icon-button>
+            ${script.scope === 'bundled' ? '' : `
             <md-outlined-icon-button class="script-edit-btn" title="${getString('box_edit')}">
                 <md-icon>${pencilIcon}</md-icon>
-            </md-outlined-icon-button>
+            </md-outlined-icon-button>`}
             <md-outlined-icon-button class="script-log-btn" title="${getString('userhub_view_log')}">
                 <md-icon>${logIcon}</md-icon>
             </md-outlined-icon-button>
@@ -688,7 +689,8 @@ function buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastR
         </div>
     `;
 
-    el.querySelector('.script-edit-btn').onclick = () => openScriptEditor(name);
+    const editBtn = el.querySelector('.script-edit-btn');
+    if (editBtn) editBtn.onclick = () => openScriptEditor(name);
     el.querySelector('.script-log-btn').onclick = () => viewCronLog(name);
     // every card gets the settings entry, shipped ones included: that is where
     // the capability switches live, and on a shipped script they are shown
@@ -1028,11 +1030,19 @@ function renderCapRows(script) {
 }
 
 async function openScriptEditor(name) {
-    const path = `${scriptsDir}/user/${name}`;
+    // the path comes from --scripts-json. Rebuilding `${scriptsDir}/user/${name}`
+    // is how a card whose file lives somewhere else opened an empty editor: the
+    // cat failed, the fallback template was shown, and it looked like the script
+    // was blank.
     const cached = scriptCache.find(s => s.name === name);
+    const path = cached && cached.path ? cached.path : `${scriptsDir}/user/${name}`;
     const wasApproved = !!(cached && cached.approved);
     const result = await exec(`cat "${path}" 2>/dev/null`);
-    const content = result.errno === 0 ? result.stdout : '';
+    if (result.errno !== 0) {
+        showPrompt(`No file at ${path}`, false);
+        return;
+    }
+    const content = result.stdout || '';
 
     const fallback = [
         `-- ${name}`,

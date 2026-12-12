@@ -20,6 +20,7 @@ done
 # the system is already past boot and there is nothing to wait for
 [ "${NESUSFSM_SKIP_SETTLE:-0}" = "1" ] || sleep "$(cfg_get STATUS_MIN_UPTIME 120)"
 
+sh "$MODDIR/nesusfsm.sh" --purge-legacy >/dev/null 2>&1
 sh "$MODDIR/nesusfsm.sh" --self-heal >/dev/null 2>&1
 sh "$MODDIR/nesusfsm.sh" --backup boot >/dev/null 2>&1
 sh "$MODDIR/nesusfsm.sh" --status-report force >/dev/null 2>&1

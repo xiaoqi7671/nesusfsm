@@ -26,5 +26,24 @@
         <div class="bk-list" id="bk-list"></div>
     </div>
 
+    <!-- Portable archive: the whole config dir as one file, for moving a setup
+         between devices. This is the only place it lives now; it used to sit on
+         the home page as a second, unrelated "backup" button -->
+    <div class="box translucent">
+        <h2 data-i18n="backup_archive_title"></h2>
+        <p class="bk-hint" data-i18n="backup_archive_hint"></p>
+        <div class="bk-actions">
+            <md-filled-tonal-button id="bk-export-btn">
+                <md-icon slot="icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></svg>
+                </md-icon>
+                <span data-i18n="backup_archive_export"></span>
+            </md-filled-tonal-button>
+            <md-text-button id="bk-import-btn">
+                <span data-i18n="backup_archive_import"></span>
+            </md-text-button>
+        </div>
+    </div>
+
     <div class="placeholder"></div>
 </div>

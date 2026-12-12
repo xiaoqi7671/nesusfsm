@@ -1,7 +1,6 @@
 import { exec } from 'kernelsu-alt';
 import { basePath, moduleDirectory, filePaths, runNesusfsm, updateUIVisibility } from '../../utils/util.js';
 import { getString } from '../../utils/language.js';
-import { exportConfig, restoreConfig } from '../../utils/backup.js';
 
 /**
  * Config files shown as tiles in the summary box, in display order.
@@ -147,16 +146,8 @@ function setupStatusBox() {
     }
 }
 
-function setupBackupCard() {
-    const exportBtn = document.getElementById('home-export-btn');
-    const restoreBtn = document.getElementById('home-restore-btn');
-    if (exportBtn) exportBtn.onclick = () => exportConfig();
-    if (restoreBtn) restoreBtn.onclick = () => restoreConfig();
-}
-
 export function mount() {
     setupStatusBox();
-    setupBackupCard();
 
     const actionBtn = document.getElementById('action-btn');
     const backupFab = document.getElementById('force-update-btn');

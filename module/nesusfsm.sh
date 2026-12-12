@@ -934,12 +934,20 @@ purge_legacy_scripts() {
 		[ -f "$_f" ] || continue
 		rm -f "$_f" && _n=$((_n + 1))
 	done
-	for _f in "$USER_SCRIPTS_DIR"/*.sh; do
+	# both places a .sh can still sit in: the 1.x flat dir and the 2.x user dir
+	for _f in "$USER_SCRIPTS_DIR"/*.sh "$USER_LUA_DIR"/*.sh; do
 		[ -f "$_f" ] || continue
 		mkdir -p "$USER_SCRIPTS_DIR/legacy" 2>/dev/null
 		mv -f "$_f" "$USER_SCRIPTS_DIR/legacy/" 2>/dev/null && _n=$((_n + 1))
 	done
-	[ "$_n" -gt 0 ] && echo "[+] purged $_n shell script(s) from scripts/"
+	# a stale module dir (hot install merges instead of replacing) keeps the 1.x
+	# shipped shell scripts next to the new .lua ones; nothing reads them and
+	# their presence is what makes the layout look unmigrated
+	for _f in "$MODDIR"/scripts/*.sh "${NESUSFSM_SRC_DIR:-$MODDIR}"/scripts/*.sh; do
+		[ -f "$_f" ] || continue
+		rm -f "$_f" && _n=$((_n + 1))
+	done
+	[ "$_n" -gt 0 ] && echo "[+] purged $_n shell script(s) (bodies kept in scripts/legacy)"
 	return 0
 }
 
@@ -1165,6 +1173,10 @@ show_status() {
 	_keepver=$(sed -n 's/^versionCode=//p' "$MODULE_PROP_KEEP" 2>/dev/null | head -n1)
 	echo "[*] prop keep    : $(module_prop_intact "$MODULE_PROP_KEEP" && echo "intact (versionCode ${_keepver:-?})" || echo "missing")"
 	echo "[*] boot stage   : $(boot_stage)"
+	_lua_n=$(ls -1 "$USER_LUA_DIR"/*.lua 2>/dev/null | wc -l)
+	_sh_n=$(ls -1 "$USER_SCRIPTS_DIR"/*.sh "$USER_LUA_DIR"/*.sh 2>/dev/null | wc -l)
+	_leg_n=$(ls -1 "$USER_SCRIPTS_DIR"/legacy/*.sh 2>/dev/null | wc -l)
+	echo "[*] scripts      : $_lua_n user lua, $_sh_n stray shell, $_leg_n in legacy (not executed)"
 	echo "[*] status line  : every $(cfg_get STATUS_UPDATE_INTERVAL 600)s, blocked while boot_stage=early"
 }
 
@@ -1192,6 +1204,7 @@ show_help () {
 	printf " --script-caps <file.lua> \t\tprint the capabilities allowed for a script\n"
 	printf " --set-script-caps <file.lua> <csv> \tallow read,kernel,config,files for a script\n"
 	printf " --caps-log [n] \t\t\tshow who changed which capabilities, newest last\n"
+	printf " --install-log [n] \t\t\twhat the last install actually did (migration output)\n"
 	printf " --review <file.lua> [--json] \t\tlist what a script is allowed to do, no execution\n"
 	printf " --approve <file.lua> \t\t\tapprove this exact content (bound to its md5)\n"
 	printf " --revoke <file.lua> \t\t\twithdraw an approval\n"
@@ -1255,6 +1268,16 @@ case "$1" in
 			tail -n "$1" "$CAPS_LOG"
 		else
 			cat "$CAPS_LOG"
+		fi
+		exit ;;
+	--install-log)
+		shift
+		_lg="$STATE_DIR/install.log"
+		[ -f "$_lg" ] || { echo "[*] no install log yet"; exit 0; }
+		if [ -n "$1" ] && [ "$1" -gt 0 ] 2>/dev/null; then
+			tail -n "$1" "$_lg"
+		else
+			cat "$_lg"
 		fi
 		exit ;;
 	--scripts-json) NO_BANNER=1; scripts_json; exit ;;
