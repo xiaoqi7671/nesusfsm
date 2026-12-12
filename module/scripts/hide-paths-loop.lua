@@ -7,6 +7,7 @@
 meta{
 	name = "Hide paths loop",
 	stage = "boot",
+	needs = "kernel",
 	core = ">=1.0.0.0",
 	desc = "Hides recovery traces, root tools, and suspicious pty nodes",
 }

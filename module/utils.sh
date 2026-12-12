@@ -205,12 +205,13 @@ config_fingerprint() {
 			printf '%s\t' "$_f"
 			_hash_one "$PERSISTENT_DIR/$_f"
 		done
-		if [ -d "$PERSISTENT_DIR/scripts" ]; then
-			find "$PERSISTENT_DIR/scripts" -type f 2>/dev/null | sort | while read -r _s; do
-				printf '%s\t' "${_s#$PERSISTENT_DIR/scripts/}"
+		for _d in scripts meta; do
+			[ -d "$PERSISTENT_DIR/$_d" ] || continue
+			find "$PERSISTENT_DIR/$_d" -type f 2>/dev/null | sort | while read -r _s; do
+				printf '%s\t' "${_s#$PERSISTENT_DIR/}"
 				_hash_one "$_s"
 			done
-		fi
+		done
 	} 2>/dev/null | { _h=$(_hasher); case "$_h" in md5sum) md5sum ;; cksum) cksum ;; *) cat ;; esac; } | cut -d' ' -f1
 }
 
@@ -332,7 +333,21 @@ _snapshot_configs_body() {
 	for _f in $SAFE_LIST; do
 		[ -f "$PERSISTENT_DIR/$_f" ] && cp -f "$PERSISTENT_DIR/$_f" "$_stage/" 2>/dev/null
 	done
+	# scripts are part of the module's state and are protected like configs.
+	# two documented exceptions: a file renamed to *.nobak, and a script that
+	# says so itself with meta{ backup = "off" } - the review screen shows that
+	# before anyone approves it
 	[ -d "$PERSISTENT_DIR/scripts" ] && cp -a "$PERSISTENT_DIR/scripts" "$_stage/" 2>/dev/null
+	for _nob in "$PERSISTENT_DIR"/scripts/user/*.nobak "$PERSISTENT_DIR"/scripts/scratch/*/*.nobak; do
+		[ -f "$_nob" ] || continue
+		rm -f "$_stage/scripts/${_nob#$PERSISTENT_DIR/scripts/}" 2>/dev/null
+	done
+	for _opt in "$PERSISTENT_DIR"/scripts/user/*.lua; do
+		[ -f "$_opt" ] || continue
+		grep -qE 'backup[[:space:]]*=[[:space:]]*"off"' "$_opt" 2>/dev/null &&
+			rm -f "$_stage/scripts/user/$(basename "$_opt")" 2>/dev/null
+	done
+	[ -d "$PERSISTENT_DIR/meta" ] && cp -a "$PERSISTENT_DIR/meta" "$_stage/" 2>/dev/null
 	[ -d "$PERSISTENT_DIR/crontabs" ] && cp -a "$PERSISTENT_DIR/crontabs" "$_stage/" 2>/dev/null
 	if [ -f "$PERSISTENT_DIR/.webui_config/custom.css" ]; then
 		mkdir -p "$_stage/.webui_config" 2>/dev/null
@@ -488,6 +503,7 @@ _restore_body() {
 		[ -f "$_tmp/$_f" ] && { cp -f "$_tmp/$_f" "$PERSISTENT_DIR/$_f" 2>/dev/null && echo "[+] $_f"; }
 	done
 	[ -d "$_tmp/scripts" ] && { mkdir -p "$PERSISTENT_DIR/scripts"; cp -a "$_tmp/scripts/." "$PERSISTENT_DIR/scripts/" 2>/dev/null && echo "[+] scripts/"; }
+	[ -d "$_tmp/meta" ] && { mkdir -p "$PERSISTENT_DIR/meta"; cp -a "$_tmp/meta/." "$PERSISTENT_DIR/meta/" 2>/dev/null && echo "[+] meta/"; }
 	[ -d "$_tmp/crontabs" ] && { mkdir -p "$PERSISTENT_DIR/crontabs"; cp -a "$_tmp/crontabs/." "$PERSISTENT_DIR/crontabs/" 2>/dev/null && echo "[+] crontabs/"; }
 	[ -f "$_tmp/.webui_config/custom.css" ] && {
 		mkdir -p "$PERSISTENT_DIR/.webui_config"

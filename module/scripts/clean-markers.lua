@@ -7,6 +7,7 @@
 meta{
 	name = "Clean markers",
 	stage = "boot",
+	needs = "kernel",
 	core = ">=1.0.0.0",
 	desc = "Removes susfs leftover markers from shared storage",
 }

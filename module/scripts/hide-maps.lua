@@ -7,6 +7,7 @@
 meta{
 	name = "Hide maps",
 	stage = "boot",
+	needs = "kernel",
 	core = ">=1.0.0.0",
 	desc = "Hides zygisk libraries and module font files from memory maps",
 }

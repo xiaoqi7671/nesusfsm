@@ -7,6 +7,7 @@
 meta{
 	name = "Spoof uname",
 	stage = "early",
+	needs = "kernel",
 	core = ">=1.0.0.0",
 	desc = "Spoofs kernel version and build info from uname",
 }

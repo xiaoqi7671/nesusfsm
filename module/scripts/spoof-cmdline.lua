@@ -7,6 +7,7 @@
 meta{
 	name = "Spoof cmdline",
 	stage = "early",
+	needs = "kernel",
 	core = ">=1.0.0.0",
 	desc = "Hides bootloader unlock state from kernel cmdline/bootconfig",
 }
