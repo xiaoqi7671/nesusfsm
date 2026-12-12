@@ -1,5 +1,53 @@
 # Changelog
 
+## [v2.1.1]
+
+A patch release: every entry here is a defect that shipped in v2.1.0, nothing new
+was added to the surface. Upgrading is recommended for anyone who installed 2.1.0.
+
+### Fixed
+
+- **Configs were never seeded on a first install.** `--migrate` runs before the
+  seeding step and creates `/data/adb/nesusfsm`, so the installer decided the
+  device was upgraded and asked "keep your configs?" instead of seeding the
+  defaults. The answer is now taken before migrate touches anything
+- **Stage lists were written as a bare `bundled:`.** `script_needs_config` wrote
+  the caller's loop variable, so both lists ended up with the right number of
+  empty entries and none of the five built-in scripts was registered. Renamed the
+  helper's variable; the lists now land with their file names
+- **`needs` could not be read during an install.** `needs_of` asked the
+  *installed* module's Lua binary, which does not exist yet while updating, so
+  every script looked like it declared nothing. A shipped script that writes your
+  config was registered even when you never pressed volume up. It now reads with
+  the source tree's binary and says so out loud when it cannot
+- **A shipped script that writes your config is no longer registered silently.**
+  Anything declaring `needs = "config"` is left out of the stage lists unless you
+  hold VOLUME UP during that install; the file stays on disk and can be enabled
+  in the UserHub. The consent is asked before anything is written, not after
+- **More page went blank after opening a document.** The slide menu re-queried
+  "the active page" when closing, but the router had already switched pages, so
+  the page that opened it stayed shifted off-screen. The host page is remembered
+  now, and hiding a view clears `menu-open` as well
+- **The gear button was invisible on shipped scripts.** It was only rendered for
+  user scripts, which hid the capability switches entirely. Every card has it now;
+  on a shipped script the dialog opens read-only (meta fields and save disabled)
+- **A package without config templates aborted the install.** `exit 0` on the
+  missing-`configs/` check swallowed the symlink, the hot-install request and the
+  SUSFS checks. Seeding is skipped instead, the rest of the install runs
+- **Hot install refused to ask on managers that stay quiet.** An empty
+  `KSU_HAS_HOT_INSTALL` was treated as "not supported", so the update fell back to
+  a reboot. The request is always made now (an unsupported request is ignored) and
+  the installer says which of the two happened
+- **Hot install claimed success without checking.** `hotinstall.sh` now waits for
+  the new maintenance loop and reports when it did not stay up, instead of leaving
+  a module that looks installed and does nothing until the next boot
+
+### Changed
+
+- `usage.md` / `usage_zh-CN.md` gain an "Upgrading from 1.x / 2.0" section: what
+  the installer moves, what it rewrites, what stays, and the manual
+  `nesusfsm --migrate` for people who would rather run it themselves
+
 ## [v2.1.0]
 
 The capability model grows the missing half: a grant now belongs to the content

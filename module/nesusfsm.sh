@@ -23,7 +23,7 @@ else
 	AWK="awk"
 fi
 
-versionCode=$(grep versionCode $MODDIR/module.prop | sed 's/versionCode=//g' )
+versionCode=$(grep versionCode $MODDIR/module.prop 2>/dev/null | sed 's/versionCode=//g' )
 
 # machine-readable modes must emit nothing but JSON on stdout
 case "$1" in
@@ -795,7 +795,15 @@ caps_log_add() {
 }
 
 needs_of() {
-	_d=$("$LUA_BIN" "$CORE_DIR/host.lua" --describe "$1" 2>/dev/null)
+	# read with the binary/core that ships with the *source* tree: during an
+	# install $MODDIR is the old (or not yet existing) installed module, so
+	# asking it about the new scripts answers nothing at all
+	_src="${NESUSFSM_SRC_DIR:-$MODDIR}"
+	_d=$("$_src/bin/lua-aarch64" "$_src/core/host.lua" --describe "$1" 2>/dev/null)
+	case "$_d" in
+		*'"ok":true'*) ;;
+		*) [ -n "$_d" ] || echo "[!] cannot read needs of $(basename "$1")" >&2 ;;
+	esac
 	echo "$_d" | sed -n 's/.*"needs":"\([^"]*\)".*/\1/p'
 }
 
@@ -949,6 +957,102 @@ write_stage_list() {
 	mv -f "$_tmp" "$_file" || { rm -f "$_tmp"; return 1; }
 }
 
+# does a shipped script write the config? those are the ones an installer may
+# leave out: registering one hands it a persistent write on a device nobody
+# asked about. the volume key at install time, or NESUSFSM_ALLOW_CONFIG_SCRIPTS=1
+# for a terminal run, is the only way in.
+script_needs_config() {
+	# _sn, not _n: callers loop over _n and a helper that writes it silently
+	# empties their variable (this is exactly how the stage lists were written
+	# as a bare "bundled:" once)
+	_sn=$(needs_of "$1" 2>/dev/null)
+	case ",$_sn," in *,config,*) return 0 ;; esac
+	return 1
+}
+
+# merge, never overwrite. the shipped entries belong to the module; every other
+# line is the user's and survives an upgrade. a line pointing at a script that is
+# not there is dropped - that is exactly what a stale .sh registration is.
+stage_list_merge() {
+	_file="$1"
+	shift
+	_tmp="$_file.tmp.$$"
+	_keep="$_file.keep.$$"
+	: > "$_keep"
+	if [ -f "$_file" ]; then
+		while IFS= read -r _l; do
+			case "$_l" in ""|\#*) continue ;; esac
+			case "$_l" in bundled:*) continue ;; esac
+			case "$_l" in *.sh) continue ;; esac
+			_n="${_l#user:}"
+			[ -f "$USER_LUA_DIR/$_n" ] || continue
+			grep -qxF "$_n" "$_keep" 2>/dev/null && continue
+			echo "$_n" >> "$_keep"
+		done < "$_file"
+	fi
+	{
+		for _e in "$@"; do echo "$_e"; done
+		while IFS= read -r _n; do echo "user:$_n"; done < "$_keep"
+	} > "$_tmp"
+	rm -f "$_keep"
+	if [ -f "$_file" ] && cmp -s "$_tmp" "$_file"; then
+		rm -f "$_tmp"
+		return 0
+	fi
+	mv -f "$_tmp" "$_file" || { rm -f "$_tmp"; return 1; }
+	echo "[+] $(basename "$_file") rewritten"
+}
+
+# the stage lists are the one thing an upgrade must fix even when everything else
+# reports "already migrated": an old list points at nesusfsm_*.sh files that no
+# longer exist, and that is why a kept configuration used to end up with five
+# entries that all said "script not found".
+sync_stage_lists() {
+	_src="${NESUSFSM_SRC_DIR:-$MODDIR}"
+	_allow="${NESUSFSM_ALLOW_CONFIG_SCRIPTS:-0}"
+
+	_postfs=""
+	for _n in spoof-uname.lua spoof-cmdline.lua; do
+		[ -f "$_src/scripts/$_n" ] || continue
+		if [ "$_allow" != "1" ] && script_needs_config "$_src/scripts/$_n"; then
+			echo "[!] $_n writes your config - not registered (volume up at install to include it)"
+			continue
+		fi
+		_postfs="$_postfs bundled:$_n"
+	done
+
+	_boot=""
+	for _n in hide-maps.lua hide-paths-loop.lua clean-markers.lua; do
+		[ -f "$_src/scripts/$_n" ] || continue
+		if [ "$_allow" != "1" ] && script_needs_config "$_src/scripts/$_n"; then
+			echo "[!] $_n writes your config - not registered (volume up at install to include it)"
+			continue
+		fi
+		_boot="$_boot bundled:$_n"
+	done
+
+	stage_list_merge "$POSTFS_SCRIPTS_FILE" $_postfs
+	stage_list_merge "$BOOTCOMPLETED_SCRIPTS_FILE" $_boot
+
+	# cron schedules that still name a shell script are dead weight: the shell
+	# runtime is gone, the entry would fail every tick
+	if [ -f "$CRON_SCRIPTS_FILE" ]; then
+		_cron_tmp="$CRON_SCRIPTS_FILE.tmp.$$"
+		: > "$_cron_tmp"
+		while IFS= read -r _l; do
+			case "$_l" in ""|\#*) continue ;; esac
+			case "$_l" in *.sh) continue ;; esac
+			grep -qxF "$_l" "$_cron_tmp" 2>/dev/null && continue
+			echo "$_l" >> "$_cron_tmp"
+		done < "$CRON_SCRIPTS_FILE"
+		if cmp -s "$_cron_tmp" "$CRON_SCRIPTS_FILE"; then
+			rm -f "$_cron_tmp"
+		else
+			mv -f "$_cron_tmp" "$CRON_SCRIPTS_FILE" && echo "[+] scripts_cron.txt rewritten"
+		fi
+	fi
+}
+
 migrate_scripts() {
 	_marker="$STATE_DIR/scripts_migrated"
 	_ver="1.6.0"
@@ -960,64 +1064,56 @@ migrate_scripts() {
 		[ -f "$_s" ] && { rm -f "$_s"; echo "[*] removed shipped wrapper: $(basename "$_s")"; }
 	done
 
-	if [ "$(cat "$_marker" 2>/dev/null)" = "$_ver" ]; then
+	# a .sh that survived in scripts/user/ (allowed, never executed) has to go to
+	# legacy/ as well: the marker only covers the heavy path, and this sweep runs
+	# on every install so an interrupted upgrade cannot leave one behind
+	for _s in "$USER_LUA_DIR"/*.sh; do
+		[ -f "$_s" ] || continue
+		mkdir -p "$USER_SCRIPTS_DIR/legacy" 2>/dev/null
+		mv -f "$_s" "$USER_SCRIPTS_DIR/legacy/$(basename "$_s")" 2>/dev/null &&
+			echo "[*] moved $(basename "$_s") to scripts/legacy (shell is not executed)"
+	done
+
+	if [ "$(cat "$_marker" 2>/dev/null)" != "$_ver" ]; then
+		echo "[+] migrating script layout to the lua layout ($_ver)"
+		snapshot_configs "pre-migrate:$_ver" force >/dev/null 2>&1 && echo "[*] snapshot taken"
+
+		mkdir -p "$USER_SCRIPTS_DIR/legacy" 2>/dev/null
+		_moved=0
+		for _f in "$USER_SCRIPTS_DIR"/*.sh; do
+			[ -f "$_f" ] || continue
+			_b=$(basename "$_f")
+			case "$_b" in
+				nesusfsm_*)
+					# shipped by the module, never the user's own: the lua version
+					# replaces it and the old one must not be runnable any more
+					rm -f "$_f"
+					;;
+				*)
+					mv -f "$_f" "$USER_SCRIPTS_DIR/legacy/$_b" 2>/dev/null && _moved=$((_moved + 1))
+					;;
+			esac
+		done
+		[ "$_moved" -gt 0 ] && echo "[*] $_moved old shell script(s) kept in scripts/legacy (not executed)"
+
+		# 1.6.1 briefly shipped a user-facing switch for the private scratch area.
+		# it is the script author's decision, not the user's, so the key is dropped.
+		if [ -f "$PERSISTENT_DIR/config.txt" ] && grep -q '^SCRATCH_PRIVATE_MODE=' "$PERSISTENT_DIR/config.txt" 2>/dev/null; then
+			_grep_out=$(grep -v '^SCRATCH_PRIVATE_MODE=' "$PERSISTENT_DIR/config.txt")
+			printf '%s\n' "$_grep_out" | atomic_write "$PERSISTENT_DIR/config.txt" && echo "[*] dropped SCRATCH_PRIVATE_MODE (author-side setting now)"
+		fi
+
+		migrate_comments
+
+		mkdir -p "$STATE_DIR" 2>/dev/null
+		echo "$_ver" > "$_marker" 2>/dev/null
+		echo "[+] script layout migrated"
+	else
 		echo "[=] script layout already migrated"
-		return 0
 	fi
 
-	echo "[+] migrating script layout to the lua layout ($_ver)"
-	snapshot_configs "pre-migrate:$_ver" force >/dev/null 2>&1 && echo "[*] snapshot taken"
-
-	mkdir -p "$USER_SCRIPTS_DIR/legacy" 2>/dev/null
-	_moved=0
-	for _f in "$USER_SCRIPTS_DIR"/*.sh; do
-		[ -f "$_f" ] || continue
-		_b=$(basename "$_f")
-		case "$_b" in
-			nesusfsm_*)
-				# shipped by the module, never the user's own: the lua version
-				# replaces it and the old one must not be runnable any more
-				rm -f "$_f"
-				;;
-			*)
-				mv -f "$_f" "$USER_SCRIPTS_DIR/legacy/$_b" 2>/dev/null && _moved=$((_moved + 1))
-				;;
-		esac
-	done
-	[ "$_moved" -gt 0 ] && echo "[*] $_moved old shell script(s) kept in scripts/legacy (not executed)"
-
-	write_stage_list "$POSTFS_SCRIPTS_FILE" \
-		"bundled:spoof-uname.lua" \
-		"bundled:spoof-cmdline.lua"
-
-	write_stage_list "$BOOTCOMPLETED_SCRIPTS_FILE" \
-		"bundled:hide-maps.lua" \
-		"bundled:hide-paths-loop.lua" \
-		"bundled:clean-markers.lua"
-
-	# cron schedules referencing shell scripts are simply gone
-	_cron_tmp="$CRON_SCRIPTS_FILE.tmp.$$"
-	: > "$_cron_tmp"
-	[ -f "$CRON_SCRIPTS_FILE" ] && read_list "$CRON_SCRIPTS_FILE" | while IFS= read -r _l; do
-		case "$_l" in
-			*.sh) continue ;;
-			*) echo "$_l" >> "$_cron_tmp" ;;
-		esac
-	done
-	mv -f "$_cron_tmp" "$CRON_SCRIPTS_FILE" 2>/dev/null || rm -f "$_cron_tmp"
-
-	# 1.6.1 briefly shipped a user-facing switch for the private scratch area.
-	# it is the script author's decision, not the user's, so the key is dropped.
-	if [ -f "$PERSISTENT_DIR/config.txt" ] && grep -q '^SCRATCH_PRIVATE_MODE=' "$PERSISTENT_DIR/config.txt" 2>/dev/null; then
-		_grep_out=$(grep -v '^SCRATCH_PRIVATE_MODE=' "$PERSISTENT_DIR/config.txt")
-		printf '%s\n' "$_grep_out" | atomic_write "$PERSISTENT_DIR/config.txt" && echo "[*] dropped SCRATCH_PRIVATE_MODE (author-side setting now)"
-	fi
-
-	migrate_comments
-
-	mkdir -p "$STATE_DIR" 2>/dev/null
-	echo "$_ver" > "$_marker" 2>/dev/null
-	echo "[+] script layout migrated"
+	# always, on every install and every hot install: see the comment above
+	sync_stage_lists
 }
 # --- end script migration ---
 

@@ -42,7 +42,7 @@ fi
 
 # a TERM can land mid-snapshot: remove the half-written staging dir, and the
 # lock the dead process can no longer release
-clean_backup_leftovers
+clean_backup_leftovers 2>/dev/null || echo "[!] could not clean backup leftovers"
 rmdir "$BACKUP_ROOT/.lock" 2>/dev/null
 
 NESUSFSM_SRC_DIR="$MODDIR" WEBUI_QUIET=1 sh "$MODDIR/nesusfsm.sh" --migrate 2>&1 | while IFS= read -r l; do echo "    $l"; done
@@ -52,7 +52,22 @@ WEBUI_QUIET=1 sh "$MODDIR/nesusfsm.sh" --sync-cron-scripts 2>&1 | while IFS= rea
 # the system is long up: no point in the boot settle delay
 NESUSFSM_SKIP_SETTLE=1 sh "$MODDIR/service.sh" >/dev/null 2>&1 &
 
-echo "[+] $MODDIR is running the new version"
+# starting it and it staying up are not the same thing: if the new loop dies
+# right away (bad interpreter, missing binary) the module would look installed
+# and do nothing until the next reboot, so say it here while the installer is
+# still on screen instead of letting the user find out later.
+i=0
+while [ "$i" -lt 15 ]; do
+	sleep 0.2
+	[ -n "$(find_loop)" ] && break
+	i=$((i + 1))
+done
+
+if [ -n "$(find_loop)" ]; then
+	echo "[+] $MODDIR is running the new version"
+else
+	echo "[!] the new loop did not stay up: reboot to apply the update"
+fi
 echo "[*] press Action if this update changed how configs are applied"
 
 # EOF

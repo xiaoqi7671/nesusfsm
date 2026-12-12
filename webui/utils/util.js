@@ -358,24 +358,30 @@ export function setupSlideMenu() {
     const slideMenus = document.querySelectorAll('.slide-menu');
 
     slideMenus.forEach(menu => {
+        // whichever page opened the menu owns its .menu-open: re-querying on
+        // close picks up the page the router just switched to, and the real host
+        // is left shifted off-screen (a blank page when you come back to it)
+        let host = null;
+
         menu.open = () => {
-            const bodyContent = document.querySelector('.body-content[data-active="true"]');
+            host = document.querySelector('.body-content[data-active="true"]');
             menu.classList.add('animation');
-            bodyContent.classList.add('animation');
+            host?.classList.add('animation');
 
             menu.classList.add('open');
-            bodyContent.classList.add('menu-open');
+            host?.classList.add('menu-open');
             updateUIVisibility(menu.id, true);
         };
 
         menu.close = () => {
-            const bodyContent = document.querySelector('.body-content[data-active="true"]');
+            const bodyContent = host || document.querySelector('.body-content[data-active="true"]');
             menu.classList.add('animation');
-            bodyContent.classList.add('animation');
+            bodyContent?.classList.add('animation');
 
             menu.classList.remove('open');
-            bodyContent.classList.remove('menu-open');
+            bodyContent?.classList.remove('menu-open');
             updateUIVisibility(menu.id, false);
+            host = null;
         };
 
         setupSwipeToClose(menu);

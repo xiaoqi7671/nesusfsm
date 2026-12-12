@@ -59,6 +59,11 @@ class Router {
         // Hide all views
         this.views.forEach((v, k) => {
             if (k !== name) {
+                // a slide menu shifts its host page with .menu-open; the page being
+                // hidden is not necessarily the one that opened it any more, so the
+                // class is cleared here as well. without this the page stays shifted
+                // off-screen and comes back blank
+                v.element.classList.remove('menu-open');
                 v.element.setAttribute('data-active', 'false');
                 if (v.module?.onHide) v.module.onHide();
             }

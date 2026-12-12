@@ -669,16 +669,15 @@ function buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastR
             ${getString('userhub_last_run', lastRun.time, String(lastRun.exitCode))}
         </p>` : ''}
         <div class="box-actions">
+            <md-outlined-icon-button class="script-tags-btn" title="${getString('userhub_script_info')}">
+                <md-icon>${infoIcon}</md-icon>
+            </md-outlined-icon-button>
             <md-outlined-icon-button class="script-edit-btn" title="${getString('box_edit')}">
                 <md-icon>${pencilIcon}</md-icon>
             </md-outlined-icon-button>
             <md-outlined-icon-button class="script-log-btn" title="${getString('userhub_view_log')}">
                 <md-icon>${logIcon}</md-icon>
             </md-outlined-icon-button>
-            ${script.scope === 'bundled' ? '' : `
-            <md-outlined-icon-button class="script-tags-btn" title="${getString('userhub_script_info')}">
-                <md-icon>${infoIcon}</md-icon>
-            </md-outlined-icon-button>`}
             <md-outlined-icon-button class="script-delete-btn" title="${getString('userhub_delete')}">
                 <md-icon>${trashIcon}</md-icon>
             </md-outlined-icon-button>
@@ -691,9 +690,10 @@ function buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastR
 
     el.querySelector('.script-edit-btn').onclick = () => openScriptEditor(name);
     el.querySelector('.script-log-btn').onclick = () => viewCronLog(name);
-    // shipped scripts are replaced on update: there is nothing to edit there
-    const infoBtn = el.querySelector('.script-tags-btn');
-    if (infoBtn) infoBtn.onclick = () => openScriptInfo(script);
+    // every card gets the settings entry, shipped ones included: that is where
+    // the capability switches live, and on a shipped script they are shown
+    // read-only instead of hidden
+    el.querySelector('.script-tags-btn').onclick = () => openScriptInfo(script);
     el.querySelector('.script-run-btn').onclick = () => runScriptCard(script);
     el.querySelector('.script-delete-btn').onclick = () => deleteScript(name);
 
@@ -944,9 +944,17 @@ function openScriptInfo(script) {
     staleHint.textContent = script.capsStale ? getString('caps_stale') : '';
 
     // a shipped script's capabilities are part of the module: shown, not editable
-    document.getElementById('caps-fixed-hint').hidden = script.scope !== 'bundled';
-    if (script.scope === 'bundled') {
+    const bundled = script.scope === 'bundled';
+    document.getElementById('caps-fixed-hint').hidden = !bundled;
+    if (bundled) {
         Object.values(capSwitches).forEach(sw => { sw.disabled = true; });
+        // and the meta block: the next update replaces the file anyway, so the
+        // form is a viewer here, not an editor
+        [nameEl, authorEl, descEl, tagsEl, scratchEl].forEach(field => { field.disabled = true; });
+        document.getElementById('script-info-save').hidden = true;
+    } else {
+        [nameEl, authorEl, descEl, tagsEl, scratchEl].forEach(field => { field.disabled = false; });
+        document.getElementById('script-info-save').hidden = false;
     }
 
     dialog.show();

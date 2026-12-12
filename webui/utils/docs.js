@@ -206,21 +206,28 @@ export async function setupDocsMenu() {
     const backButton = document.querySelector('.back-button');
 
     if (aboutContent) {
+        // the page the panel was opened from, remembered rather than looked up
+        // again on close: by then the router may already have made another page
+        // active, and clearing .menu-open from that one leaves this one shifted
+        // off-screen for good
+        let hostBody = null;
         registerManagedPanel(aboutContent, {
             open: () => {
+                hostBody = document.querySelector('.body-content[data-active="true"]');
                 aboutContent.classList.add('animation');
-                document.querySelector('.body-content[data-active="true"]')?.classList.add('animation');
+                hostBody?.classList.add('animation');
                 aboutContent.classList.add('open');
-                document.querySelector('.body-content[data-active="true"]')?.classList.add('menu-open');
+                hostBody?.classList.add('menu-open');
                 backButton?.classList.add('show');
             },
             close: () => {
                 aboutContent.classList.add('animation');
-                document.querySelector('.body-content[data-active="true"]')?.classList.add('animation');
+                hostBody?.classList.add('animation');
                 aboutContent.classList.remove('open');
-                document.querySelector('.body-content[data-active="true"]')?.classList.remove('menu-open');
+                hostBody?.classList.remove('menu-open');
                 backButton?.classList.remove('show');
                 document.getElementById('title').textContent = getString('footer_more');
+                hostBody = null;
             },
             isOpen: () => aboutContent.classList.contains('open'),
         });

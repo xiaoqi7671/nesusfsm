@@ -122,3 +122,30 @@ the `require_core` versioning are all in the **Scripts** document.
 - `ksu_susfs` is never downloaded or replaced — an outdated binary is your responsibility.
 - The status line in `module.prop` is throttled (uptime gate + interval + write-on-change). An empty or stale line right after boot is expected, not a bug.
 - Documentation and UI strings are maintained in English and Simplified Chinese only; other locales fall back to English.
+
+## Upgrading from 1.x / 2.0
+
+The installer does the work; nothing has to be cleaned up by hand first.
+
+1. **Snapshot first.** Before touching anything, a `pre-migrate:1.6.0` snapshot is written to `/data/adb/nesusfsm_backups`.
+2. **Old shell scripts are moved out.** Every `/data/adb/nesusfsm/scripts/user/*.sh` goes to `scripts/legacy/` — kept, never executed.
+   The module's own `nesusfsm_*.sh` are deleted. There is no shell runtime left in the Lua layout, and leaving them in place
+   would only suggest they still run.
+3. **Stage lists are rebuilt.** `scripts_postfs.txt` / `scripts_bootcompleted.txt` are regenerated from the bundled scripts
+   in this package. Entries you added yourself survive as long as the file they name still exists; entries pointing at
+   deleted files are dropped.
+4. **Configs are untouched.** `config.txt` and the lists stay byte-for-byte as they were — choosing "keep my configs"
+   during the install really does keep them. The only thing that changes is comments: the old ones move into `meta/`,
+   the file itself keeps just the `#id` line.
+
+To redo steps 2–3 without reinstalling, run it yourself (it is safe to repeat):
+
+```sh
+su -c 'nesusfsm --migrate'
+```
+
+**Rewriting the old scripts is on you.** `.sh` files are not executed and not translated: write what they did as `.lua`,
+declare `stage`/`needs` in `meta{}`, drop it in `scripts/user/`, and approve it on the **User scripts** page.
+What is callable and how: see the **Scripts** document.
+
+If you had hand-edited a stage list to name a `.sh` file, that line disappears during the upgrade — that file cannot run any more.
