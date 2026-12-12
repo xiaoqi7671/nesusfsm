@@ -21,8 +21,10 @@
 
 | 路径 | 说明 |
 | --- | --- |
-| `/data/adb/modules/nesusfsm` | 模块本体（脚本 + 构建好的 `webroot/` 界面） |
+| `/data/adb/modules/nesusfsm` | 模块本体（原始副本 + 构建好的 `webroot/` 界面） |
 | `/data/adb/nesusfsm` | **你的配置目录**，唯一需要手动编辑的地方 |
+| `/data/adb/nesusfsm/scripts/bundled` | 自带的 5 个 `.lua`，运行的就是这里这一份 |
+| `/data/adb/nesusfsm/runtime` | 自带的 Lua 解释器与 `core/*.lua`，同上 |
 | `/data/adb/nesusfsm/scripts/user` | 你的脚本，只认 `.lua`，shell 不再执行 |
 | `/data/adb/nesusfsm/scripts/scratch` | 脚本草稿区：`priv/<来源>/<ID>/` 每脚本一份，`shared/` 为单轮共享 |
 | `/data/adb/nesusfsm/scripts/legacy` | 2.0.0 之前的旧 `.sh`，仅保留，永不执行 |

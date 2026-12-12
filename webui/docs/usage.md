@@ -22,8 +22,10 @@ press Action once to reapply everything.
 
 | Path | What it is |
 | --- | --- |
-| `/data/adb/modules/nesusfsm` | The module itself (scripts + built WebUI in `webroot/`) |
+| `/data/adb/modules/nesusfsm` | The module itself (pristine copies + built WebUI in `webroot/`) |
 | `/data/adb/nesusfsm` | **Your config directory** — the only place you edit |
+| `/data/adb/nesusfsm/scripts/bundled` | The five shipped `.lua` scripts - the copies that actually run |
+| `/data/adb/nesusfsm/runtime` | The shipped Lua interpreter and `core/*.lua` - again, the live copies |
 | `/data/adb/nesusfsm/scripts/user` | Your scripts — `.lua` only, shell is not executed any more |
 | `/data/adb/nesusfsm/scripts/scratch` | Script scratch areas: `priv/<scope>/<id>/` per script, `shared/` for the run |
 | `/data/adb/nesusfsm/scripts/legacy` | Old `.sh` files from before 2.0.0. Never executed |

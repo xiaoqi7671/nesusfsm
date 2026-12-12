@@ -2,9 +2,11 @@
 # NeSuSFSM - NewSuSFSManager
 # manager-only: nothing in this file may load, download or insmod a kernel module.
 PATH=/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:/data/data/com.termux/files/usr/bin:$PATH
-MODDIR="/data/adb/modules/nesusfsm"
+MODDIR="${NESUSFSM_MODDIR_OVERRIDE:-/data/adb/modules/nesusfsm}"
 STAGED_DIR="/data/adb/modules_update/nesusfsm"
 PERSISTENT_DIR="/data/adb/nesusfsm"
+RUNTIME_DIR="$PERSISTENT_DIR/runtime"
+BUNDLED_DIR="$PERSISTENT_DIR/scripts/bundled"
 SUSFS_BIN="${SUSFS_BIN:-/data/adb/ksu/bin/ksu_susfs}"
 SUSFS_MIN_VERSION="v2.2.0"
 

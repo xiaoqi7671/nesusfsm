@@ -1,5 +1,33 @@
 # Changelog
 
+## [v2.3.0]
+
+Scripts and config used to live in two different directories, so looking in the
+obvious one found nothing. Everything that runs now lives in the config
+directory, next to the config it belongs to.
+
+### Changed
+
+- **Layout**: `/data/adb/nesusfsm/scripts/bundled/` holds the five shipped
+  scripts and `/data/adb/nesusfsm/runtime/` holds the Lua interpreter and
+  `core/*.lua`. These are the copies that run. The module directory keeps the
+  pristine originals for verification and as the fallback
+- The installer seeds that live copy itself, from the freshly unpacked build, so
+  the scripts appear where they are looked for **at install time** - the boot
+  swap is no longer what makes them show up
+- Every boot, `--sync-module` re-seeds only the files whose bytes differ, and
+  removes live scripts this build no longer ships
+- Config files follow the package's wording on upgrade: comments and layout are
+  rewritten, every `KEY=value` is carried over, so a stale comment never
+  survives and no setting is lost
+- `meta/` notes refresh the same way, but only when untouched - a note you
+  edited is left alone and reported as kept
+
+### Added
+
+- `--seed-runtime` to redo the seeding by hand
+- `--run-script` accepts `bundled:name.lua` and `user:name.lua`
+
 ## [v2.2.3]
 
 The install was landing; the directory being read was the wrong one. KernelSU

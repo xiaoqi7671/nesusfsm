@@ -1,7 +1,9 @@
 #!/bin/sh
 # NeSuSFSM - NewSuSFSManager
 PATH=/data/adb/ksu/bin:/data/data/com.termux/files/usr/bin:$PATH
-MODDIR="/data/adb/modules/nesusfsm"
+# the installer sources this file against the freshly unpacked build, which the
+# manager keeps outside the module dir until the next boot
+MODDIR="${NESUSFSM_MODDIR_OVERRIDE:-/data/adb/modules/nesusfsm}"
 # the manager unpacks an update here and swaps it into MODDIR at boot, not at
 # install time: until then MODDIR keeps the previous build
 STAGED_DIR="/data/adb/modules_update/nesusfsm"
@@ -11,6 +13,15 @@ USER_LUA_DIR="$USER_SCRIPTS_DIR/user"
 SCRATCH_ROOT="$USER_SCRIPTS_DIR/scratch"
 CORE_DIR="$MODDIR/core"
 LUA_BIN="$MODDIR/bin/lua-aarch64"
+# the runtime and the shipped scripts are seeded into the config dir: one place
+# to look at, one place to back up, and an update cannot leave a stale copy
+# behind because seeding overwrites it. the module copy stays as the pristine
+# source and as the fallback for a seed that was interrupted
+RUNTIME_DIR="$PERSISTENT_DIR/runtime"
+BUNDLED_DIR="$PERSISTENT_DIR/scripts/bundled"
+[ -x "$RUNTIME_DIR/lua-aarch64" ] && LUA_BIN="$RUNTIME_DIR/lua-aarch64"
+[ -f "$RUNTIME_DIR/core/host.lua" ] && [ -f "$RUNTIME_DIR/core/metaedit.lua" ] &&
+	CORE_DIR="$RUNTIME_DIR/core"
 POSTFS_SCRIPTS_FILE="$PERSISTENT_DIR/scripts_postfs.txt"
 BOOTCOMPLETED_SCRIPTS_FILE="$PERSISTENT_DIR/scripts_bootcompleted.txt"
 SUSFS_BIN=/data/adb/ksu/bin/ksu_susfs
@@ -114,14 +125,17 @@ run_stage_scripts() {
 }
 
 # registry entries are "bundled:name.lua" or "user:name.lua"; a bare name is a
-# user script. bundled scripts are read straight from the module dir, so an
-# update never leaves a stale copy behind in the config dir.
+# user script. bundled scripts are read from the config dir, where the installer
+# seeds them and the boot repair refreshes them; the module copy is the fallback
+# for a seed that never ran.
 resolve_script() {
 	_entry="$1"
 	case "$_entry" in
 		bundled:*)
 			_n="${_entry#bundled:}"
 			case "$_n" in */*|*..*) return 1 ;; esac
+			_p="$BUNDLED_DIR/$_n"
+			[ -f "$_p" ] && { echo "$_p"; return 0; }
 			_p="$MODDIR/scripts/$_n"
 			[ -f "$_p" ] && { echo "$_p"; return 0; }
 			;;
@@ -253,13 +267,22 @@ run_script() {
 	script="$1"
 	rotate_cron_log
 	[ -z "$script" ] && { echo "[x] no script specified"; echo "[!] syntax: --run-script <path.lua>"; exit 1; }
+	# bundled:name / user:name is how the registries and the WebUI name a
+	# script; resolve it here so both spellings work from a shell
+	case "$script" in
+		bundled:*|user:*)
+			_resolved=$(resolve_script "$script") ||
+				{ echo "[x] script not found: $script"; exit 1; }
+			script="$_resolved"
+			;;
+	esac
 	case "$script" in
 		*.lua) : ;;
 		*.sh) echo "[x] shell scripts are not executed any more: $script"; exit 1 ;;
 		*) echo "[x] only .lua scripts are allowed: $script"; exit 1 ;;
 	esac
 	case "$script" in
-		"$USER_SCRIPTS_DIR"/*|"$MODDIR/scripts"/*) : ;;
+		"$USER_SCRIPTS_DIR"/*|"$BUNDLED_DIR"/*|"$MODDIR/scripts"/*) : ;;
 		*) echo "[x] script outside the script directories: $script"; exit 1 ;;
 	esac
 	[ -f "$script" ] || { echo "[x] script not found: $script"; exit 1; }
@@ -269,7 +292,7 @@ run_script() {
 	# would run a script whose approval was revoked by an edit, which is
 	# exactly what the approval is there to prevent.
 	case "$script" in
-		"$MODDIR/scripts"/*) : ;;
+		"$MODDIR/scripts"/*|"$BUNDLED_DIR"/*) : ;;
 		*)
 			if ! is_trusted "$script"; then
 				echo "[!] not approved yet, not running: $(basename "$script")"
@@ -607,11 +630,13 @@ autobackup() {
 scripts_json() {
 	printf '['
 	_first=1
-	for _f in "$USER_LUA_DIR"/*.lua "$MODDIR/scripts"/*.lua; do
+	_bundles="$BUNDLED_DIR"
+	[ -n "$(ls -1 "$BUNDLED_DIR"/*.lua 2>/dev/null)" ] || _bundles="$MODDIR/scripts"
+	for _f in "$USER_LUA_DIR"/*.lua "$_bundles"/*.lua; do
 		[ -f "$_f" ] || continue
 		_b=$(basename "$_f")
 		_scope=user
-		case "$_f" in "$MODDIR/scripts"/*) _scope=bundled ;; esac
+		case "$_f" in "$USER_LUA_DIR"/*) _scope=user ;; *) _scope=bundled ;; esac
 		_meta=$("$LUA_BIN" "$CORE_DIR/host.lua" --describe "$_f" 2>/dev/null)
 		case "$_meta" in
 			'{"ok":true'*) : ;;
@@ -756,8 +781,8 @@ caps_state() {
 		# job without files, and crippling it by default would leave the markers
 		# behind - which is the fingerprint it exists to remove. the lever for a
 		# user who does not want it is the schedule, not a half-permission
-		"$MODDIR/scripts/clean-markers.lua") echo "fixed read,kernel,files"; return 0 ;;
-		"$MODDIR/scripts"/*) echo "fixed $CAPS_DEFAULT"; return 0 ;;
+		"$MODDIR/scripts/clean-markers.lua"|"$BUNDLED_DIR/clean-markers.lua") echo "fixed read,kernel,files"; return 0 ;;
+		"$MODDIR/scripts"/*|"$BUNDLED_DIR"/*) echo "fixed $CAPS_DEFAULT"; return 0 ;;
 	esac
 	_b=$(basename "$_file")
 	[ -f "$CAPS_FILE" ] || { echo "none $CAPS_DEFAULT"; return 0; }
@@ -1030,6 +1055,8 @@ verify_payload() {
 }
 
 sync_module_scripts() {
+	seed_runtime
+	[ "$SEED_CHANGED" -gt 0 ] && echo "[+] refreshed $SEED_CHANGED file(s) in the live copy"
 	# the module's own scripts/ is part of the payload, not of the config: this
 	# build ships scripts.manifest, so anything of that shape on disk which is
 	# not on the list is an older install's leftover (a hot install merges, it
@@ -1341,6 +1368,83 @@ show_meta() {
 	cat "$_m"
 }
 
+# --- meta notes ------------------------------------------------------------
+# the notes in meta/ belong to the package: their wording changes when the
+# module does. a note that still matches the copy shipped last time was never
+# touched, so it is replaced; one that differs is the user's and stays.
+refresh_meta_notes() {
+	_ship="${NESUSFSM_SRC_DIR:-$MODDIR}/meta"
+	_live="$PERSISTENT_DIR/meta"
+	_keep="$STATE_DIR/meta_seed"
+	[ -d "$_ship" ] || return 0
+	mkdir -p "$_live" "$_keep" 2>/dev/null || return 0
+	_new=0
+	_kept=0
+	for _m in "$_ship"/*; do
+		[ -f "$_m" ] || continue
+		_b=$(basename "$_m")
+		if [ ! -f "$_live/$_b" ]; then
+			cp -f "$_m" "$_live/$_b" 2>/dev/null && _new=$((_new + 1))
+		elif [ -f "$_keep/$_b" ] && cmp -s "$_live/$_b" "$_keep/$_b"; then
+			cmp -s "$_m" "$_live/$_b" || { cp -f "$_m" "$_live/$_b" 2>/dev/null && _new=$((_new + 1)); }
+		elif [ ! -f "$_keep/$_b" ]; then
+			# first run of this bookkeeping: adopt the live note as-is
+			:
+		else
+			_kept=$((_kept + 1))
+		fi
+		cp -f "$_m" "$_keep/$_b" 2>/dev/null
+	done
+	[ "$_new" -gt 0 ] && echo "[*] meta notes: $_new refreshed to this version's wording"
+	[ "$_kept" -gt 0 ] && echo "[*] meta notes: $_kept kept (you had edited them)"
+	return 0
+}
+
+# --- seeding ---------------------------------------------------------------
+# copy the shipped runtime and scripts into the config dir, only when the bytes
+# differ, so it is safe to call on every boot. returns the number of files it
+# refreshed in SEED_CHANGED.
+SEED_CHANGED=0
+seed_runtime() {
+	SEED_CHANGED=0
+	mkdir -p "$RUNTIME_DIR/core" "$BUNDLED_DIR" 2>/dev/null || return 1
+	for _rel in bin/lua-aarch64 core/host.lua core/review.lua core/metaedit.lua; do
+		_src="$MODDIR/$_rel"
+		[ -f "$_src" ] || continue
+		case "$_rel" in
+			bin/*) _dst="$RUNTIME_DIR/$(basename "$_rel")" ;;
+			*)     _dst="$RUNTIME_DIR/core/$(basename "$_rel")" ;;
+		esac
+		[ -f "$_dst" ] && cmp -s "$_src" "$_dst" && continue
+		cp -f "$_src" "$_dst" 2>/dev/null || continue
+		SEED_CHANGED=$((SEED_CHANGED + 1))
+	done
+	chmod 755 "$RUNTIME_DIR/lua-aarch64" 2>/dev/null
+	chmod 644 "$RUNTIME_DIR/core"/*.lua 2>/dev/null
+
+	for _src in "$MODDIR"/scripts/*.lua; do
+		[ -f "$_src" ] || continue
+		_dst="$BUNDLED_DIR/$(basename "$_src")"
+		[ -f "$_dst" ] && cmp -s "$_src" "$_dst" && continue
+		cp -f "$_src" "$_dst" 2>/dev/null || continue
+		SEED_CHANGED=$((SEED_CHANGED + 1))
+	done
+	chmod 644 "$BUNDLED_DIR"/*.lua 2>/dev/null
+
+	# a script this build no longer ships must not linger in the live dir
+	for _dst in "$BUNDLED_DIR"/*.lua; do
+		[ -f "$_dst" ] || continue
+		[ -f "$MODDIR/scripts/$(basename "$_dst")" ] || rm -f "$_dst"
+	done
+	return 0
+}
+
+seed_runtime_report() {
+	seed_runtime
+	_l=$(ls -1 "$BUNDLED_DIR"/*.lua 2>/dev/null | wc -l | tr -d ' ')
+	echo "[+] live copy: $RUNTIME_DIR, $BUNDLED_DIR ($_l script(s)), refreshed $SEED_CHANGED file(s)"
+}
+
 # --- staged updates --------------------------------------------------------
 # KernelSU never writes into /data/adb/modules/<id> while the system runs. An
 # install lands in /data/adb/modules_update/<id> and the swap happens at boot.
@@ -1410,10 +1514,15 @@ show_status() {
 	_sh_n=$(ls -1 "$USER_SCRIPTS_DIR"/*.sh "$USER_LUA_DIR"/*.sh 2>/dev/null | wc -l)
 	_leg_n=$(ls -1 "$USER_SCRIPTS_DIR"/legacy/*.sh 2>/dev/null | wc -l)
 	echo "[*] scripts      : $_lua_n user lua, $_sh_n stray shell, $_leg_n in legacy (not executed)"
-	_bund=$(ls -1 "$MODDIR"/scripts/*.lua 2>/dev/null | wc -l)
+	_bund=$(ls -1 "$BUNDLED_DIR"/*.lua 2>/dev/null | wc -l)
+	_bsrc=$(ls -1 "$MODDIR"/scripts/*.lua 2>/dev/null | wc -l)
 	_pf=$([ -f "$POSTFS_SCRIPTS_FILE" ] && grep -cvE '^\s*(#|$)' "$POSTFS_SCRIPTS_FILE" 2>/dev/null || echo 0)
 	_bc=$([ -f "$BOOTCOMPLETED_SCRIPTS_FILE" ] && grep -cvE '^\s*(#|$)' "$BOOTCOMPLETED_SCRIPTS_FILE" 2>/dev/null || echo 0)
-	echo "[*] bundled      : $_bund script(s), early=$_pf, boot=$_bc"
+	echo "[*] bundled      : $_bund in $BUNDLED_DIR"
+	[ "$_bund" != "$_bsrc" ] && echo "                   $_bsrc in the package ($MODDIR/scripts)"
+	echo "[*] schedule     : early=$_pf, boot=$_bc"
+	echo "[*] runtime      : $LUA_BIN"
+	echo "                   $CORE_DIR"
 	[ -f "$MODDIR/scripts.manifest" ] &&
 		echo "[*] payload      : $(wc -l < "$MODDIR/scripts.manifest" 2>/dev/null | tr -d ' ') in manifest"
 	if [ -f "$PERSISTENT_DIR/.state/payload_check" ]; then
@@ -1449,7 +1558,8 @@ show_help () {
 	printf " --set-script-caps <file.lua> <csv> \tallow read,kernel,config,files for a script\n"
 	printf " --caps-log [n] \t\t\tshow who changed which capabilities, newest last\n"
 	printf " --install-log [n] \t\t\twhat the last install actually did (migration output)\n"
-	printf " --sync-module \t\t\tremove module scripts this build does not ship\n"
+	printf " --sync-module \t\t\treseed the live runtime and scripts, drop extras\n"
+	printf " --seed-runtime \t\t\tcopy the shipped runtime and scripts now\n"
 	printf " --apply-staged \t\t\tswap a staged update in now, no reboot\n"
 	printf " --verify [--quiet] \t\t\tcheck every payload file against its md5\n"
 	printf " --diagnose [path] \t\t\tdump everything needed to debug an install\n"
@@ -1502,9 +1612,10 @@ case "$1" in
 	--run-postfs-scripts) run_stage_scripts "$POSTFS_SCRIPTS_FILE"; exit ;;
 	--run-bootcompleted-scripts) run_stage_scripts "$BOOTCOMPLETED_SCRIPTS_FILE"; exit ;;
 	--sync-cron-scripts) sync_cron_scripts; exit ;;
-	--migrate) purge_legacy_scripts; migrate_scripts; exit ;;
+	--migrate) purge_legacy_scripts; migrate_scripts; refresh_meta_notes; exit ;;
 	--purge-legacy) shift; purge_legacy_scripts "${1:-}"; exit ;;
 	--sync-module) sync_module_scripts; exit ;;
+	--seed-runtime) seed_runtime_report; exit ;;
 	--apply-staged) apply_staged; exit ;;
 	--verify) shift; verify_payload "$@"; exit ;;
 	--diagnose) shift; diagnose "$1"; exit ;;

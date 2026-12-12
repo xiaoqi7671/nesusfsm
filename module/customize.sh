@@ -131,6 +131,18 @@ fi
 
 run_step --migrate
 
+# the live copy in the config dir is what actually runs: seed it from this
+# package now, so an install shows its scripts where the user looks without
+# waiting for the boot swap
+ui_print "    live scripts: $PERSISTENT_DIR/scripts/bundled"
+ui_print "    live runtime: $PERSISTENT_DIR/runtime"
+NESUSFSM_MODDIR_OVERRIDE="$MODPATH" NESUSFSM_LIB="$MODPATH/utils.sh" \
+	NESUSFSM_SRC_DIR="$MODPATH" sh "$MODPATH/nesusfsm.sh" --seed-runtime 2>&1 |
+	while IFS= read -r _l; do
+		ui_print "      $_l"
+		printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$_l" >> "$INSTALL_LOG" 2>/dev/null
+	done
+
 # the payload is not part of the config question: say it plainly, with the stage
 # each script was registered for, so "kept my configs" cannot be mistaken for
 # "nothing changed"
@@ -188,12 +200,57 @@ handle_files() {
 	fi
 }
 
+# the words in a config file are ours, the values in it are yours. an upgrade
+# therefore rewrites the file from this package's template and carries every
+# KEY=value across, so a stale comment never survives and no setting is lost
+merge_config_comments() {
+	_src_dir="$1"
+	_dst_dir="$2"
+	_files="$3"
+	_n=0
+	for _file in $_files; do
+		_src="$_src_dir/$_file"
+		_dst="$_dst_dir/$_file"
+		[ -f "$_src" ] && [ -f "$_dst" ] || continue
+		cmp -s "$_src" "$_dst" && continue
+		_tmp="$_dst.merge.$$"
+		awk '
+			FNR == NR {
+				if (match($0, /^[A-Za-z_][A-Za-z0-9_]*=/)) {
+					k = substr($0, 1, RLENGTH - 1)
+					if (!(k in seen)) { seen[k] = 1; val[k] = substr($0, RLENGTH + 1) }
+				}
+				next
+			}
+			{
+				if (match($0, /^[A-Za-z_][A-Za-z0-9_]*=/)) {
+					k = substr($0, 1, RLENGTH - 1)
+					if (k in val) { print k "=" val[k]; used[k] = 1; next }
+				}
+				print
+			}
+			END {
+				for (k in val) if (!(k in used)) print k "=" val[k]
+			}
+		' "$_dst" "$_src" > "$_tmp" 2>/dev/null || { rm -f "$_tmp"; continue; }
+		[ -s "$_tmp" ] || { rm -f "$_tmp"; continue; }
+		if cmp -s "$_tmp" "$_dst"; then rm -f "$_tmp"; continue; fi
+		mv -f "$_tmp" "$_dst" 2>/dev/null && _n=$((_n + 1))
+	done
+	[ "$_n" -gt 0 ] && ui_print "    [*] rewrote $_n config file(s) with this version's wording, every value kept"
+	return 0
+}
+
 CONFIGURE=false
 if $FIRST_INSTALL; then
 	mkdir -p "$PERSISTENT_DIR"
 	CONFIGURE=true
 	ui_print "    first install: seeding the shipped defaults"
 elif $HAVE_SEEDS; then
+	# comments and layout follow the package; values do not
+	_merge_files=$(get_all_files "$CONFIG_DIR" | grep -v '^scripts/' |
+		grep -v '^scripts_postfs.txt$' | grep -v '^scripts_bootcompleted.txt$')
+	[ -n "$_merge_files" ] && merge_config_comments "$CONFIG_DIR" "$PERSISTENT_DIR" "$_merge_files"
 	ui_print "    your config lives in $PERSISTENT_DIR"
 	ui_print "    VOLUME DOWN within 6s : replace it with the shipped defaults"
 	ui_print "    anything else         : keep it (recommended)"
