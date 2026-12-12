@@ -1405,6 +1405,7 @@ refresh_meta_notes() {
 # differ, so it is safe to call on every boot. returns the number of files it
 # refreshed in SEED_CHANGED.
 SEED_CHANGED=0
+SEED_FORCE=0
 seed_runtime() {
 	SEED_CHANGED=0
 	mkdir -p "$RUNTIME_DIR/core" "$BUNDLED_DIR" 2>/dev/null || return 1
@@ -1422,13 +1423,32 @@ seed_runtime() {
 	chmod 755 "$RUNTIME_DIR/lua-aarch64" 2>/dev/null
 	chmod 644 "$RUNTIME_DIR/core"/*.lua 2>/dev/null
 
+	# a shipped script you edited is yours: the live copy only gets replaced when
+	# it still is what the last seed put there. --seed-runtime --force overwrites
+	# anyway, for the case where the edit was a mistake
+	SEED_KEPT=0
+	_tab="$STATE_DIR/seed_md5"
 	for _src in "$MODDIR"/scripts/*.lua; do
 		[ -f "$_src" ] || continue
-		_dst="$BUNDLED_DIR/$(basename "$_src")"
-		[ -f "$_dst" ] && cmp -s "$_src" "$_dst" && continue
+		_b=$(basename "$_src")
+		_dst="$BUNDLED_DIR/$_b"
+		_shipped=$(_hash_one "$_src")
+		_last=$(awk -v b="$_b" '$1 == b { print $2; exit }' "$_tab" 2>/dev/null)
+		if [ -f "$_dst" ]; then
+			_live=$(_hash_one "$_dst")
+			if [ -n "$_last" ] && [ "$_live" != "$_last" ] && [ "$SEED_FORCE" != "1" ]; then
+				SEED_KEPT=$((SEED_KEPT + 1))
+				printf '%s %s\n' "$_b" "$_shipped"
+				continue
+			fi
+			[ "$_live" = "$_shipped" ] && { printf '%s %s\n' "$_b" "$_shipped"; continue; }
+		fi
 		cp -f "$_src" "$_dst" 2>/dev/null || continue
 		SEED_CHANGED=$((SEED_CHANGED + 1))
-	done
+		printf '%s %s\n' "$_b" "$_shipped"
+	done > "$_tab.new" 2>/dev/null
+	[ -s "$_tab.new" ] && mv -f "$_tab.new" "$_tab" 2>/dev/null
+	rm -f "$_tab.new" 2>/dev/null
 	chmod 644 "$BUNDLED_DIR"/*.lua 2>/dev/null
 
 	# a script this build no longer ships must not linger in the live dir
@@ -1443,6 +1463,7 @@ seed_runtime_report() {
 	seed_runtime
 	_l=$(ls -1 "$BUNDLED_DIR"/*.lua 2>/dev/null | wc -l | tr -d ' ')
 	echo "[+] live copy: $RUNTIME_DIR, $BUNDLED_DIR ($_l script(s)), refreshed $SEED_CHANGED file(s)"
+	[ "${SEED_KEPT:-0}" -gt 0 ] && echo "[*] kept ${SEED_KEPT} script(s) you had edited (--seed-runtime --force replaces them)"
 }
 
 # --- staged updates --------------------------------------------------------
@@ -1615,7 +1636,12 @@ case "$1" in
 	--migrate) purge_legacy_scripts; migrate_scripts; refresh_meta_notes; exit ;;
 	--purge-legacy) shift; purge_legacy_scripts "${1:-}"; exit ;;
 	--sync-module) sync_module_scripts; exit ;;
-	--seed-runtime) seed_runtime_report; exit ;;
+	--seed-runtime)
+		shift
+		[ "${1:-}" = "--force" ] && SEED_FORCE=1
+		seed_runtime_report
+		exit
+		;;
 	--apply-staged) apply_staged; exit ;;
 	--verify) shift; verify_payload "$@"; exit ;;
 	--diagnose) shift; diagnose "$1"; exit ;;

@@ -1,5 +1,25 @@
 # Changelog
 
+## [v2.3.1]
+
+The shipped scripts moved into the config directory, but the editor still had
+their pencil button removed and their delete button in place: the door was open
+and the handle was taken off.
+
+### Fixed
+
+- **Shipped scripts can be edited and saved again.** The pencil is on every
+  card; saving writes into `/data/adb/nesusfsm/scripts/bundled/`, the copy that
+  runs
+- A shipped script you saved is **kept** when the module updates: the seed only
+  replaces a live file that is still byte-for-byte what the last seed wrote.
+  `--seed-runtime --force` puts the original back
+- Saving a shipped script no longer claims an approval was revoked; it says the
+  edit is kept across updates
+- Delete is hidden on shipped cards: the file belongs to the build, removing it
+  only lasted until the next reseed. The schedule switches are the way to turn
+  one off
+
 ## [v2.3.0]
 
 Scripts and config used to live in two different directories, so looking in the

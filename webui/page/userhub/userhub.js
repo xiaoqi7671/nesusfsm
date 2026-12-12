@@ -672,16 +672,16 @@ function buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastR
             <md-outlined-icon-button class="script-tags-btn" title="${getString('userhub_script_info')}">
                 <md-icon>${infoIcon}</md-icon>
             </md-outlined-icon-button>
-            ${script.scope === 'bundled' ? '' : `
             <md-outlined-icon-button class="script-edit-btn" title="${getString('box_edit')}">
                 <md-icon>${pencilIcon}</md-icon>
-            </md-outlined-icon-button>`}
+            </md-outlined-icon-button>
             <md-outlined-icon-button class="script-log-btn" title="${getString('userhub_view_log')}">
                 <md-icon>${logIcon}</md-icon>
             </md-outlined-icon-button>
+            ${script.scope === 'bundled' ? '' : `
             <md-outlined-icon-button class="script-delete-btn" title="${getString('userhub_delete')}">
                 <md-icon>${trashIcon}</md-icon>
-            </md-outlined-icon-button>
+            </md-outlined-icon-button>`}
             <md-filled-button class="script-run-btn">
                 <md-icon slot="icon">${playIcon}</md-icon>
                 ${getString('userhub_run')}
@@ -697,7 +697,8 @@ function buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastR
     // read-only instead of hidden
     el.querySelector('.script-tags-btn').onclick = () => openScriptInfo(script);
     el.querySelector('.script-run-btn').onclick = () => runScriptCard(script);
-    el.querySelector('.script-delete-btn').onclick = () => deleteScript(name);
+    const delBtn = el.querySelector('.script-delete-btn');
+    if (delBtn) delBtn.onclick = () => deleteScript(name);
 
     const cronTypeSelect = el.querySelector('.cron-type-select');
     const cronNumberInput = el.querySelector('.cron-value-number');
@@ -1067,7 +1068,12 @@ nesusfsmScriptEOF
         if (saveResult.errno === 0) {
             backupAfterWrite(name);
             markScriptsDirty();
-            showPrompt(wasApproved ? getString('userhub_approval_revoked') : getString('global_saved', path));
+            const shipped = cached && cached.scope === 'bundled';
+            if (shipped) {
+                showPrompt(getString('userhub_shipped_saved', path));
+            } else {
+                showPrompt(wasApproved ? getString('userhub_approval_revoked') : getString('global_saved', path));
+            }
         } else {
             showPrompt(getString('global_save_fail'), false);
             console.error('Failed to save script:', saveResult.stderr);

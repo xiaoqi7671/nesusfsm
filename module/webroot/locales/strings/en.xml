@@ -220,4 +220,5 @@
     <string name="caps_choose_hint">Tick the groups to allow, then confirm. Cancelling changes nothing.</string>
     <string name="caps_review_risk">risk %s</string>
     <string name="userhub_caps_stale">permissions to confirm</string>
+    <string name="userhub_shipped_saved">Saved. This is a shipped script; your version is kept when the module updates. <code>nesusfsm --seed-runtime --force</code> puts the original back.</string>
 </resources>
