@@ -3,6 +3,7 @@
 # manager-only: nothing in this file may load, download or insmod a kernel module.
 PATH=/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:/data/data/com.termux/files/usr/bin:$PATH
 MODDIR="/data/adb/modules/nesusfsm"
+STAGED_DIR="/data/adb/modules_update/nesusfsm"
 PERSISTENT_DIR="/data/adb/nesusfsm"
 SUSFS_BIN="${SUSFS_BIN:-/data/adb/ksu/bin/ksu_susfs}"
 SUSFS_MIN_VERSION="v2.2.0"
@@ -36,6 +37,11 @@ banner() {
 
 	echo "Authors:  ${author:-Unknown}"
 	echo "Version: ${version:-Unknown}"
+	_sv=$(sed -n 's/^version=//p' "$STAGED_DIR/module.prop" 2>/dev/null | head -n1)
+	if [ -n "$_sv" ] && [ "$_sv" != "$version" ]; then
+		echo "Staged:  $_sv (in modules_update - not applied yet)"
+		echo "         nesusfsm --apply-staged    to use it now"
+	fi
 	echo
 }
 

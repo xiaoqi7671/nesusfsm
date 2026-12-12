@@ -2,6 +2,9 @@
 # NeSuSFSM - NewSuSFSManager
 PATH=/data/adb/ksu/bin:/data/data/com.termux/files/usr/bin:$PATH
 MODDIR="/data/adb/modules/nesusfsm"
+# the manager unpacks an update here and swaps it into MODDIR at boot, not at
+# install time: until then MODDIR keeps the previous build
+STAGED_DIR="/data/adb/modules_update/nesusfsm"
 PERSISTENT_DIR="/data/adb/nesusfsm"
 USER_SCRIPTS_DIR="$PERSISTENT_DIR/scripts"
 USER_LUA_DIR="$USER_SCRIPTS_DIR/user"
@@ -938,6 +941,12 @@ diagnose() {
 		echo "webui    : $MODDIR/webroot/index.html $([ -f "$MODDIR/webroot/index.html" ] && echo present || echo MISSING)"
 		echo "lua      : $MODDIR/bin/lua-aarch64 $([ -x "$MODDIR/bin/lua-aarch64" ] && echo executable || echo 'MISSING/not executable')"
 		echo "data     : $PERSISTENT_DIR"
+		if [ -d "$STAGED_DIR" ]; then
+			echo "staged   : $STAGED_DIR ($(sed -n 's/^version=//p' "$STAGED_DIR/module.prop" 2>/dev/null) waiting, $(ls -1 "$STAGED_DIR"/scripts/*.lua 2>/dev/null | wc -l | tr -d ' ') lua there)"
+			echo "           the manager swaps it in at boot; --apply-staged does it now"
+		else
+			echo "staged   : nothing in $STAGED_DIR"
+		fi
 		echo
 		echo "-- module scripts --"
 		ls -l "$MODDIR/scripts" 2>&1 | sed 's/^/   /'
@@ -1332,6 +1341,50 @@ show_meta() {
 	cat "$_m"
 }
 
+# --- staged updates --------------------------------------------------------
+# KernelSU never writes into /data/adb/modules/<id> while the system runs. An
+# install lands in /data/adb/modules_update/<id> and the swap happens at boot.
+# Readers of the file manager therefore see the previous build, which looks
+# exactly like "the install did nothing".
+staged_version() {
+	[ -d "$STAGED_DIR" ] || return 1
+	sed -n 's/^version=//p' "$STAGED_DIR/module.prop" 2>/dev/null | head -n1
+}
+
+staged_complete() {
+	[ -d "$STAGED_DIR" ] || return 1
+	[ -s "$STAGED_DIR/module.prop" ] || return 1
+	[ -s "$STAGED_DIR/bin/lua-aarch64" ] || return 1
+	[ -n "$(ls -1 "$STAGED_DIR"/scripts/*.lua 2>/dev/null)" ] || return 1
+	return 0
+}
+
+apply_staged() {
+	_want=$(staged_version)
+	if [ -z "$_want" ]; then
+		echo "[*] nothing staged in $STAGED_DIR: the installed build is what runs"
+		return 0
+	fi
+	if ! staged_complete; then
+		echo "[!] $STAGED_DIR is incomplete (no lua binary or no scripts)"
+		echo "    not applying it. reinstall the zip, or reboot and let the manager swap"
+		return 1
+	fi
+	_have=$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n1)
+	echo "[*] installed: ${_have:-unknown}   staged: $_want"
+	# copy without deleting: the staged tree is the complete build
+	cp -a "$STAGED_DIR"/. "$MODDIR"/ 2>/dev/null || { echo "[!] copy failed"; return 1; }
+	sync
+	_n=$(ls -1 "$MODDIR"/scripts/*.lua 2>/dev/null | wc -l | tr -d ' ')
+	_now=$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n1)
+	[ "$_now" = "$_want" ] || { echo "[!] module.prop still says ${_now:-?}: keep $STAGED_DIR and reboot"; return 1; }
+	[ "$_n" -ge 1 ] || { echo "[!] no scripts after the copy: keep $STAGED_DIR and reboot"; return 1; }
+	rm -rf "$STAGED_DIR" 2>/dev/null
+	echo "[+] applied $_want to $MODDIR ($_n bundled script(s))"
+	echo "[+] removed the staged copy; nothing left for the next boot to swap"
+	echo "[*] the payload was replaced under the running shell, so: nesusfsm --reload"
+}
+
 show_status() {
 	echo "[*] kernel susfs : $(check_kernel_susfs && echo "yes (config or helper)" || echo "not confirmed")"
 	echo "[*] userspace    : ${SUSFS_BIN}"
@@ -1348,6 +1401,11 @@ show_status() {
 	_keepver=$(sed -n 's/^versionCode=//p' "$MODULE_PROP_KEEP" 2>/dev/null | head -n1)
 	echo "[*] prop keep    : $(module_prop_intact "$MODULE_PROP_KEEP" && echo "intact (versionCode ${_keepver:-?})" || echo "missing")"
 	echo "[*] boot stage   : $(boot_stage)"
+	_stg=$(staged_version)
+	if [ -n "$_stg" ]; then
+		echo "[*] staged       : $_stg in modules_update, not applied yet"
+		echo "                   reboot, or: nesusfsm --apply-staged"
+	fi
 	_lua_n=$(ls -1 "$USER_LUA_DIR"/*.lua 2>/dev/null | wc -l)
 	_sh_n=$(ls -1 "$USER_SCRIPTS_DIR"/*.sh "$USER_LUA_DIR"/*.sh 2>/dev/null | wc -l)
 	_leg_n=$(ls -1 "$USER_SCRIPTS_DIR"/legacy/*.sh 2>/dev/null | wc -l)
@@ -1392,6 +1450,7 @@ show_help () {
 	printf " --caps-log [n] \t\t\tshow who changed which capabilities, newest last\n"
 	printf " --install-log [n] \t\t\twhat the last install actually did (migration output)\n"
 	printf " --sync-module \t\t\tremove module scripts this build does not ship\n"
+	printf " --apply-staged \t\t\tswap a staged update in now, no reboot\n"
 	printf " --verify [--quiet] \t\t\tcheck every payload file against its md5\n"
 	printf " --diagnose [path] \t\t\tdump everything needed to debug an install\n"
 	printf " --review <file.lua> [--json] \t\tlist what a script is allowed to do, no execution\n"
@@ -1446,6 +1505,7 @@ case "$1" in
 	--migrate) purge_legacy_scripts; migrate_scripts; exit ;;
 	--purge-legacy) shift; purge_legacy_scripts "${1:-}"; exit ;;
 	--sync-module) sync_module_scripts; exit ;;
+	--apply-staged) apply_staged; exit ;;
 	--verify) shift; verify_payload "$@"; exit ;;
 	--diagnose) shift; diagnose "$1"; exit ;;
 	--meta) shift; show_meta "$1"; exit ;;

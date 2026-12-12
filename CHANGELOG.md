@@ -1,5 +1,22 @@
 # Changelog
 
+## [v2.2.3]
+
+The install was landing; the directory being read was the wrong one. KernelSU
+unpacks an update into `/data/adb/modules_update/nesusfsm` and swaps it into
+`/data/adb/modules/nesusfsm` at boot. Until that boot, the module directory - and
+therefore the version banner - still shows the previous build, which is
+indistinguishable from a failed install.
+
+### Added
+
+- **`--apply-staged`**: copies a staged update over the installed module without
+  a reboot, verifies the version and script count after the copy, then removes
+  the staged tree so the next boot has nothing to swap
+- `--status` prints a `staged` line, and the banner prints `Staged: vX (not
+  applied yet)` whenever the two versions differ
+- `--diagnose` reports what is staged
+
 ## [v2.2.2]
 
 Every round of "the new scripts did not arrive" was argued without a record of
