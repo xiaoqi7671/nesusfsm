@@ -62,7 +62,8 @@ SUSFS 能做的每件事，本质都是一次 `ksu_susfs` 调用。这篇文档�
 
 ## 执行顺序与挂载隐藏脚本
 
-`configs/scripts/` 里的内置包装脚本是真实脚本，带 `#title=/#author=/#desc=` 头，在 UserHub 里能看到也能改：
+模块内 `scripts/` 下的内置脚本是 `.lua`，顶部带 `meta{}` 块。它们直接从模块目录读取，
+升级时换掉，配置目录里不会留旧副本：
 
 - 早期：`apply-cmdline-bootconfig`、`apply-kstat-add`、`apply-ksu-settings`、`apply-uname`
 - 后期：`apply-mount-hiding`、`apply-props`、`apply-ksu-settings`、`apply-settings`、`apply-sus-maps`、`apply-sus-paths-loop`、`apply-sus-paths`、`cleanup-markers`

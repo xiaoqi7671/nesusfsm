@@ -139,10 +139,17 @@ su -c 'nesusfsm --self-heal'       # 补回缺失或被截断的配置
 
 | 区域 | 路径 | 生命周期 |
 | --- | --- | --- |
-| 私有 | `scripts/scratch/priv/<来源>/<脚本ID>/` | 默认每轮清空；在 `config.txt` 里设 `SCRATCH_PRIVATE_MODE=persist` 才跨重启保留 |
+| 私有 | `scripts/scratch/priv/<来源>/<脚本ID>/` | 默认每轮开始清空；脚本自己在 `meta{}` 里声明 `scratch = "persist"` 才跨重启保留 |
 | 公共 | `scripts/scratch/shared/` | 固定单轮：开始时清空，结束时删除 |
 
-目录名由脚本 ID 决定，脚本自己不能指定。策略针对整个区域，不针对单个文件。
+目录名由脚本 ID 决定，脚本不能随意指定。生命周期由**脚本作者**决定：
+
+```lua
+meta{ name = "我的脚本", scratch = "persist" }   -- 声明保留；不写就是每轮清空
+```
+
+这个不开放给用户当开关：只有写脚本的人知道里面存了什么。审查报告里会显示这个声明，
+你确认之前就能看到。
 
 ### 限制
 

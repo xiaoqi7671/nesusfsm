@@ -62,7 +62,9 @@ Everything SUSFS can do is a call to `ksu_susfs`. This document says which call 
 
 ## Ordering and the mount-hiding wrapper
 
-The bundled wrappers in `configs/scripts/` are real scripts with `#title=/#author=/#desc=` headers, visible and editable in UserHub:
+The bundled scripts in the module's `scripts/` directory are `.lua` files with a
+`meta{}` block at the top. They are read straight from the module dir, so an
+update replaces them and no stale copy is left behind:
 
 - early: `apply-cmdline-bootconfig`, `apply-kstat-add`, `apply-ksu-settings`, `apply-uname`
 - late: `apply-mount-hiding`, `apply-props`, `apply-ksu-settings`, `apply-settings`, `apply-sus-maps`, `apply-sus-paths-loop`, `apply-sus-paths`, `cleanup-markers`

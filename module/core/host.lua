@@ -155,7 +155,7 @@ if not BUDGET[stage] then stage = "manual" end
 local function basename(p) return (p:gsub(".*/", "")) end
 
 do
-	local allowed = { [SCRIPTS_DIR] = true, [MODDIR .. "/configs/scripts"] = true }
+	local allowed = { [SCRIPTS_DIR] = true, [MODDIR .. "/scripts"] = true }
 	local ok = false
 	for root in pairs(allowed) do
 		if script_path:sub(1, #root + 1) == root .. "/" then ok = true end
@@ -175,18 +175,12 @@ local scope = script_path:sub(1, #SCRIPTS_DIR + 1) == SCRIPTS_DIR .. "/" and "us
 local PRIV_ROOT = SCRIPTS_DIR .. "/scratch/priv/" .. scope .. "/" .. script_id
 local PUB_ROOT = SCRIPTS_DIR .. "/scratch/shared"
 
--- private area policy is a region setting, never per file:
---   SCRATCH_PRIVATE_MODE=run      wiped at the start of every run (default)
---   SCRATCH_PRIVATE_MODE=persist  survives reboots
-local function scratch_mode()
-	local v = nil
-	local body = read_file(DATA .. "/config.txt", 128 * 1024)
-	if body then
-		v = body:match("\nSCRATCH_PRIVATE_MODE=([^\r\n]*)") or body:match("^SCRATCH_PRIVATE_MODE=([^\r\n]*)")
-	end
-	if v == "persist" then return "persist" end
-	return "run"
-end
+-- the private area is one directory per script, and whether it survives a run
+-- is the *author's* decision, declared in the script itself:
+--   meta{ scratch = "persist" }   keep it across runs and reboots
+--   (nothing declared)            wiped at the start of every run
+-- it is never exposed as a user setting, because the user is not the one who
+-- knows what the script stores there.
 
 -- ------------------------------------------------------------- run queue
 local queue = {}          -- kernel / config ops, flushed after success
@@ -618,6 +612,17 @@ if not body then
 	io.stderr:write("[x] cannot read script: " .. script_path .. "\n")
 	os.exit(2)
 end
+
+-- author-declared scratch policy. parsed before the chunk runs, because the
+-- directory has to be cleared *before* the script touches it.
+local scratch_declared = body:match("scratch%s*=%s*\"([%w_]+)\"") or "run"
+local scratch_persist = (scratch_declared == "persist")
+
+if not scratch_persist then
+	sh_ok("rm -rf " .. q(PRIV_ROOT))
+	os.remove(PRIV_ROOT .. "/cmdline.tmp")
+end
+mkdir_p(PRIV_ROOT)
 
 local env = build_env()
 env._G = env

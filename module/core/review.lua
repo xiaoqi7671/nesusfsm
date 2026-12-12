@@ -174,6 +174,7 @@ function M.scan(path)
 	local findings = {}
 	local blocked = {}
 	local require_core = nil
+	local scratch = src:match("scratch%s*=%s*\"([%w_]+)\"") or "run"
 	local nlines = 1
 	for _ in src:gmatch("\n") do nlines = nlines + 1 end
 
@@ -246,6 +247,7 @@ function M.scan(path)
 		path = path,
 		lines = nlines,
 		require_core = require_core,
+		scratch = scratch,
 		findings = findings,
 		blocked = blocked,
 		risk = worst,
@@ -265,6 +267,7 @@ function M.to_text(r)
 		out[#out + 1] = string.format("core   : 要求 >= %s", r.require_core)
 	end
 	out[#out + 1] = string.format("风险   : %s", RISK_ZH[r.risk] or "?")
+	out[#out + 1] = string.format("私有草稿: %s", r.scratch == "persist" and "跨重启保留（脚本自己声明）" or "每轮清空")
 	out[#out + 1] = ""
 
 	if #r.findings == 0 then
@@ -303,6 +306,7 @@ function M.to_json(r)
 	if r.require_core then
 		out[#out + 1] = string.format(',"require_core":"%s"', esc(r.require_core))
 	end
+	out[#out + 1] = string.format(',"scratch":"%s"', esc(r.scratch or "run"))
 	out[#out + 1] = ',"findings":['
 	for i, fd in ipairs(r.findings or {}) do
 		if i > 1 then out[#out + 1] = "," end

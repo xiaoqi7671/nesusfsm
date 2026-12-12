@@ -1,5 +1,29 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **bundled scripts were deleted at install time**: they lived in
+  `module/configs/scripts/`, and `customize.sh` ends with `rm -rf $MODPATH/configs`
+  — so on a real device the five scripts were gone before the first boot and
+  every stage logged "script not found". They now live in `module/scripts/`, and
+  the notes in `module/meta/`, both outside the directory the installer removes
+- **migration now runs before anything is seeded**, as the first statement of
+  `customize.sh`, and loads its library from the new module instead of the
+  installed one; `post-fs-data.sh` also sweeps every boot. A half-finished
+  upgrade can no longer leave 1.5.x `.sh` wrappers sitting in `scripts/`
+
+### Changed
+
+- **the private scratch lifetime is the script author's decision, not a user
+  switch**: declared as `meta{ scratch = "persist" }`, enforced by the core host
+  before the script runs, shown in the review report. The `SCRATCH_PRIVATE_MODE`
+  key and the WebUI switch are gone, and migration removes the key if 1.6.1
+  already wrote one
+- `--purge-legacy`: removes shipped `nesusfsm_*.sh`, parks any other `.sh` in
+  `scripts/legacy/`, idempotent, called from the installer and every boot
+
 ## [v1.6.1]
 
 ### Changed

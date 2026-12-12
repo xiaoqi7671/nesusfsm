@@ -146,11 +146,19 @@ list, so the "machine generated" lists never end up in your config dir.
 
 | Area | Path | Lifetime |
 | --- | --- | --- |
-| Private | `scripts/scratch/priv/<scope>/<script id>/` | wiped every run by default; set `SCRATCH_PRIVATE_MODE=persist` in `config.txt` to keep it across reboots |
+| Private | `scripts/scratch/priv/<scope>/<script id>/` | wiped at the start of every run unless the script itself declares `scratch = "persist"` in its `meta{}` block |
 | Public | `scripts/scratch/shared/` | always a single run: created empty at the start, removed at the end |
 
 The directory name comes from the script id, never from the script itself. The
-policy is per area, not per file.
+lifetime is decided by the **script author**, in the script:
+
+```lua
+meta{ name = "My thing", scratch = "persist" }   -- keep it, everything else wipes
+```
+
+There is no user-facing switch for this: the person writing the script is the
+only one who knows what it stores there. The review report shows the declared
+policy before you approve the script.
 
 ### Limits
 

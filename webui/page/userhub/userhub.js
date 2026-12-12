@@ -897,42 +897,7 @@ async function importScript() {
     });
 }
 
-/**
- * Private scratch area policy. One switch for the whole area: the directory is
- * per script, but "wipe every run or keep it" is a property of the area.
- */
-async function setupScratchSetting() {
-    const sw = document.getElementById('scratch-private-mode');
-    if (!sw) return;
-    const res = await exec(`grep '^SCRATCH_PRIVATE_MODE=' "${basePath}/config.txt" 2>/dev/null`);
-    const val = ((res.stdout || '').split('=')[1] || '').trim() || 'run';
-    sw.selected = val === 'persist';
-    let suppress = true;
-    sw.addEventListener('change', async () => {
-        if (suppress) { suppress = false; return; }
-        await exec(`sh ${moduleDirectory}/nesusfsm.sh --set-config SCRATCH_PRIVATE_MODE ${sw.selected ? 'persist' : 'run'}`);
-    });
-    suppress = false;
-    const paths = document.getElementById('scratch-paths');
-    if (paths) {
-        paths.textContent = `${basePath}/scripts/scratch/priv/<id>  ·  ${basePath}/scripts/scratch/shared`;
-    }
-}
-
-const plusIcon = `<svg xmlns="http://www.w3.org/2000/svg" height="34px" viewBox="0 -960 960 960" width="34px"><path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z"/></svg>`;
-const importIcon = `<svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px"><path d="M480-337 287-530l43-43 120 120v-307h60v307l120-120 43 43-193 193ZM220-160q-24 0-42-18t-18-42v-143h60v143h520v-143h60v143q0 24-18 42t-42 18H220Z"/></svg>`;
-
-function setFabIcons() {
-    const actionIcon = document.querySelector('#action-btn md-icon');
-    const forceUpdateIcon = document.querySelector('#force-update-btn md-icon');
-    if (actionIcon) actionIcon.innerHTML = plusIcon;
-    if (forceUpdateIcon) forceUpdateIcon.innerHTML = importIcon;
-    document.getElementById('action-btn')?.setAttribute('title', getString('userhub_new_script'));
-    document.getElementById('force-update-btn')?.setAttribute('title', getString('userhub_import_script'));
-}
-
 export function mount() {
-    setupScratchSetting();
     const sortBtn = document.getElementById('sort-btn');
     const sortDialog = document.getElementById('sort-dialog');
     const closeBtn = sortDialog.querySelector('.close-btn');

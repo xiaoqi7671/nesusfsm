@@ -13,7 +13,7 @@ BOOTCOMPLETED_SCRIPTS_FILE="$PERSISTENT_DIR/scripts_bootcompleted.txt"
 SUSFS_BIN=/data/adb/ksu/bin/ksu_susfs
 SUSFS_MIN_VERSION="v2.2.0"
 
-. "$MODDIR/utils.sh"
+. "${NESUSFSM_LIB:-$MODDIR/utils.sh}"
 
 # busybox ships with KernelSU, but the list-merging helpers must keep working
 # on a bare Android too (toybox awk exists everywhere since Android 9)
@@ -95,7 +95,7 @@ run_stage_scripts() {
 			continue
 		fi
 		case "$script" in
-			"$MODDIR/configs/scripts"/*) : ;;   # shipped with the module: reviewed in the repo
+			"$MODDIR/scripts"/*) : ;;   # shipped with the module: reviewed in the repo
 			*)
 				if ! is_trusted "$script"; then
 					echo "[!] not approved yet, not running: $(basename "$script")"
@@ -119,7 +119,7 @@ resolve_script() {
 		bundled:*)
 			_n="${_entry#bundled:}"
 			case "$_n" in */*|*..*) return 1 ;; esac
-			_p="$MODDIR/configs/scripts/$_n"
+			_p="$MODDIR/scripts/$_n"
 			[ -f "$_p" ] && { echo "$_p"; return 0; }
 			;;
 		user:*)
@@ -176,20 +176,17 @@ review_script() {
 
 # nothing script related is written outside the script dir: both scratch areas
 # live under $USER_SCRIPTS_DIR and the public one never survives a pass
+# the public area is one run by definition. the private area is *not* touched
+# here: whether it survives is the script author's call, declared in the script
+# itself (meta{ scratch = "persist" }), and the core host enforces it.
 scratch_begin() {
 	mkdir -p "$SCRATCH_ROOT" 2>/dev/null
 	rm -rf "$SCRATCH_ROOT/shared" 2>/dev/null
 	mkdir -p "$SCRATCH_ROOT/shared" 2>/dev/null
-	if [ "$(get_conf SCRATCH_PRIVATE_MODE run)" != "persist" ]; then
-		rm -rf "$SCRATCH_ROOT/priv" 2>/dev/null
-	fi
 }
 
 scratch_end() {
 	rm -rf "$SCRATCH_ROOT/shared" 2>/dev/null
-	if [ "$(get_conf SCRATCH_PRIVATE_MODE run)" != "persist" ]; then
-		rm -rf "$SCRATCH_ROOT/priv" 2>/dev/null
-	fi
 }
 
 sync_cron_scripts() {
@@ -241,7 +238,7 @@ run_script() {
 		*) echo "[x] only .lua scripts are allowed: $script"; exit 1 ;;
 	esac
 	case "$script" in
-		"$USER_SCRIPTS_DIR"/*|"$MODDIR/configs/scripts"/*) : ;;
+		"$USER_SCRIPTS_DIR"/*|"$MODDIR/scripts"/*) : ;;
 		*) echo "[x] script outside the script directories: $script"; exit 1 ;;
 	esac
 	[ -f "$script" ] || { echo "[x] script not found: $script"; exit 1; }
@@ -573,11 +570,11 @@ autobackup() {
 scripts_json() {
 	printf '['
 	_first=1
-	for _f in "$USER_LUA_DIR"/*.lua "$MODDIR/configs/scripts"/*.lua; do
+	for _f in "$USER_LUA_DIR"/*.lua "$MODDIR/scripts"/*.lua; do
 		[ -f "$_f" ] || continue
 		_b=$(basename "$_f")
 		_scope=user
-		case "$_f" in "$MODDIR/configs/scripts"/*) _scope=bundled ;; esac
+		case "$_f" in "$MODDIR/scripts"/*) _scope=bundled ;; esac
 		_meta=$("$LUA_BIN" "$CORE_DIR/host.lua" --describe "$_f" 2>/dev/null)
 		case "$_meta" in
 			'{"ok":true'*) : ;;
@@ -609,8 +606,8 @@ migrate_comments() {
 	[ "$(cat "$_marker" 2>/dev/null)" = "$_ver" ] && return 0
 
 	mkdir -p "$PERSISTENT_DIR/meta" 2>/dev/null
-	if [ -d "$_src/configs/meta" ]; then
-		for _m in "$_src/configs/meta/"*; do
+	if [ -d "$_src/meta" ]; then
+		for _m in "$_src/meta/"*; do
 			[ -f "$_m" ] || continue
 			[ -f "$PERSISTENT_DIR/meta/$(basename "$_m")" ] ||
 				cp -f "$_m" "$PERSISTENT_DIR/meta/" 2>/dev/null
@@ -686,6 +683,26 @@ revoke_script() {
 }
 
 
+# anything shell-script shaped under scripts/ is either a shipped wrapper from
+# 1.5.x or a user script from before 1.6.0. Neither may run any more, and the
+# shipped ones must not sit there looking loadable. Idempotent on purpose: it
+# runs on install and on every boot, so a half-finished upgrade heals itself.
+purge_legacy_scripts() {
+	[ -d "$USER_SCRIPTS_DIR" ] || return 0
+	_n=0
+	for _f in "$USER_SCRIPTS_DIR"/nesusfsm_*.sh; do
+		[ -f "$_f" ] || continue
+		rm -f "$_f" && _n=$((_n + 1))
+	done
+	for _f in "$USER_SCRIPTS_DIR"/*.sh; do
+		[ -f "$_f" ] || continue
+		mkdir -p "$USER_SCRIPTS_DIR/legacy" 2>/dev/null
+		mv -f "$_f" "$USER_SCRIPTS_DIR/legacy/" 2>/dev/null && _n=$((_n + 1))
+	done
+	[ "$_n" -gt 0 ] && echo "[+] purged $_n shell script(s) from scripts/"
+	return 0
+}
+
 # --- script migration ------------------------------------------------------
 # 1.6.0 replaced the shell scripts with the lua runtime. What has to happen on
 # upgrade: the old .sh files must stop running, the shipped ones must be gone
@@ -757,9 +774,11 @@ migrate_scripts() {
 	done
 	mv -f "$_cron_tmp" "$CRON_SCRIPTS_FILE" 2>/dev/null || rm -f "$_cron_tmp"
 
-	# the private scratch area defaults to a single run
-	if [ -f "$PERSISTENT_DIR/config.txt" ] && ! grep -q '^SCRATCH_PRIVATE_MODE=' "$PERSISTENT_DIR/config.txt" 2>/dev/null; then
-		printf '\nSCRATCH_PRIVATE_MODE=run\n' >> "$PERSISTENT_DIR/config.txt"
+	# 1.6.1 briefly shipped a user-facing switch for the private scratch area.
+	# it is the script author's decision, not the user's, so the key is dropped.
+	if [ -f "$PERSISTENT_DIR/config.txt" ] && grep -q '^SCRATCH_PRIVATE_MODE=' "$PERSISTENT_DIR/config.txt" 2>/dev/null; then
+		_grep_out=$(grep -v '^SCRATCH_PRIVATE_MODE=' "$PERSISTENT_DIR/config.txt")
+		printf '%s\n' "$_grep_out" | atomic_write "$PERSISTENT_DIR/config.txt" && echo "[*] dropped SCRATCH_PRIVATE_MODE (author-side setting now)"
 	fi
 
 	migrate_comments
@@ -797,7 +816,7 @@ show_meta() {
 	_n="$1"
 	[ -z "$_n" ] && { echo "[x] usage: --meta <config file name>"; return 1; }
 	_m="$PERSISTENT_DIR/meta/$_n"
-	[ -f "$_m" ] || _m="$MODDIR/configs/meta/$_n"
+	[ -f "$_m" ] || _m="$MODDIR/meta/$_n"
 	[ -f "$_m" ] || { echo "[*] no notes for $_n"; return 0; }
 	cat "$_m"
 }
@@ -846,6 +865,7 @@ show_help () {
 	printf " --approve <file.lua> \t\t\tapprove this exact content (bound to its md5)\n"
 	printf " --revoke <file.lua> \t\t\twithdraw an approval\n"
 	printf " --migrate \t\t\t\tbring the script dir up to the current layout\n"
+	printf " --purge-legacy \t\t\tmove/remove shell scripts from before 1.6.0\n"
 	printf " --meta <file> \t\t\tdisplay the notes that used to sit inside that config\n"
 	printf " --set-config <KEY> <value> \t\tset one config.txt value atomically\n"
 	printf " --run-postfs-scripts \t\t\trun all UserHub scripts flagged for post-fs-data\n"
@@ -890,7 +910,8 @@ case "$1" in
 	--run-postfs-scripts) run_stage_scripts "$POSTFS_SCRIPTS_FILE"; exit ;;
 	--run-bootcompleted-scripts) run_stage_scripts "$BOOTCOMPLETED_SCRIPTS_FILE"; exit ;;
 	--sync-cron-scripts) sync_cron_scripts; exit ;;
-	--migrate) migrate_scripts; exit ;;
+	--migrate) purge_legacy_scripts; migrate_scripts; exit ;;
+	--purge-legacy) purge_legacy_scripts; exit ;;
 	--meta) shift; show_meta "$1"; exit ;;
 	--set-config) shift; set_config "$1" "$2"; exit ;;
 	--scripts-json) NO_BANNER=1; scripts_json; exit ;;

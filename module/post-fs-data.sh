@@ -17,6 +17,10 @@ set_boot_stage early
 
 check_susfs_tool || echo "NeSuSFSM: ksu_susfs missing, early stage may be partial" >> /dev/kmsg
 
+# a shell script from 1.5.x must never sit in scripts/ looking runnable, and
+# an install that was interrupted before its migration has to heal here
+WEBUI_QUIET=1 sh $MODDIR/nesusfsm.sh --purge-legacy
+
 sh $MODDIR/nesusfsm.sh --stage-early
 
 # the post-fs-data list is run inside --stage-early itself

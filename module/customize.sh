@@ -9,6 +9,14 @@ banner "$MODPATH"
 
 ui_print "[%] customize.sh "
 
+# Script layout comes FIRST, before a single file is seeded: whatever 1.5.x
+# left in /data/adb/nesusfsm/scripts has to be gone (or parked in legacy/)
+# before the installer starts copying defaults around. The library is taken
+# from the freshly unpacked module, not from the installed one, so this works
+# on a clean device and on a half-broken install alike.
+NESUSFSM_LIB="$MODPATH/utils.sh" NESUSFSM_SRC_DIR="$MODPATH" \
+	sh "$MODPATH/nesusfsm.sh" --migrate 2>&1 | while IFS= read -r l; do ui_print "    $l"; done
+
 # volume-key prompt, portable on purpose (mksh/ash have no process substitution)
 # detect_key_press [up|down] -> 0 only when that exact key was pressed
 detect_key_press() {
@@ -198,8 +206,5 @@ if [ ! -d "$PERSISTENT_DIR/.webui_config" ] || [ ! -f "$PERSISTENT_DIR/.webui_co
 else
 	rm -f "$MODPATH/custom.css"
 fi
-
-# script layout: shell scripts -> lua runtime, stage lists rewritten once
-NESUSFSM_SRC_DIR="$MODPATH" sh "$MODPATH/nesusfsm.sh" --migrate 2>&1 | while IFS= read -r l; do ui_print "    $l"; done
 
 # EOF
