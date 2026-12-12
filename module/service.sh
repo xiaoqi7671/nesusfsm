@@ -1,0 +1,55 @@
+#!/bin/sh
+# NeSuSFSM - NewSuSFSManager
+# Background maintenance: no file is written during boot, and nothing is
+# rewritten on a tight loop. One 30s tick drives both the status line and the
+# periodic snapshot.
+PATH=/data/adb/ap/bin:/data/adb/ksu/bin:/data/adb/magisk:$PATH
+MODDIR="/data/adb/modules/nesusfsm"
+PERSISTENT_DIR="/data/adb/nesusfsm"
+
+. "$MODDIR/utils.sh"
+
+while [ "$(getprop sys.boot_completed)" != "1" ]; do
+	sleep 5
+done
+
+# if boot-completed never fired, unblock the status updater here
+[ "$(boot_stage)" = "early" ] && set_boot_stage late
+
+# let the system settle before the first disk touch
+sleep "$(cfg_get STATUS_MIN_UPTIME 120)"
+
+sh "$MODDIR/nesusfsm.sh" --self-heal >/dev/null 2>&1
+sh "$MODDIR/nesusfsm.sh" --backup boot >/dev/null 2>&1
+sh "$MODDIR/nesusfsm.sh" --status-report force >/dev/null 2>&1
+
+(
+	st=0
+	bt=0
+	while true; do
+		sleep 30
+		st=$((st + 30))
+		bt=$((bt + 30))
+
+		# re-read every tick: changing the interval in the WebUI must not
+		# require a reboot to take effect
+		STATUS_IV=$(cfg_get STATUS_UPDATE_INTERVAL 600)
+		BACKUP_IV=$(cfg_get AUTO_BACKUP_INTERVAL 1800)
+
+		[ "$STATUS_IV" -ge 30 ] 2>/dev/null || STATUS_IV=600
+		[ "$BACKUP_IV" -ge 60 ] 2>/dev/null || BACKUP_IV=1800
+
+		if [ "$st" -ge "$STATUS_IV" ]; then
+			st=0
+			sh "$MODDIR/nesusfsm.sh" --status-report >/dev/null 2>&1
+		fi
+
+		if [ "$bt" -ge "$BACKUP_IV" ]; then
+			bt=0
+			[ "$(cfg_get ENABLE_AUTO_BACKUP 1)" = "1" ] &&
+				sh "$MODDIR/nesusfsm.sh" --backup-auto auto >/dev/null 2>&1
+		fi
+	done
+) &
+
+# EOF

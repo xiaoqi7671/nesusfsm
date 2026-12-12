@@ -1,0 +1,24 @@
+#!/bin/sh
+# NeSuSFSM - NewSuSFSManager
+# early stage: apply kernel-side config only. No file writes here, no backups,
+# no status writes - this runs while the system is still mounting.
+PATH=/data/adb/ksu/bin:$PATH
+MODDIR="/data/adb/modules/nesusfsm"
+PERSISTENT_DIR="/data/adb/nesusfsm"
+
+. "$MODDIR/utils.sh"
+
+NESUSFSM_EARLY=1
+export NESUSFSM_EARLY
+
+# hard marker: while this says "early" the status updater is not allowed to
+# rewrite module.prop at all
+set_boot_stage early
+
+check_susfs_tool || echo "NeSuSFSM: ksu_susfs missing, early stage may be partial" >> /dev/kmsg
+
+sh $MODDIR/nesusfsm.sh --stage-early
+
+sh $MODDIR/nesusfsm.sh --run-postfs-scripts
+
+# EOF

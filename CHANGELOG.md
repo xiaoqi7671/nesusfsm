@@ -1,0 +1,226 @@
+# Changelog
+
+## [v1.4.0]
+
+Audit round: the bugs found by reading the whole tree, plus a real build/release
+process.
+
+### Fixed
+
+- **update install could abort itself** (`customize.sh`): with no volume key
+  pressed, the "update the configs?" prompt defaulted to *yes*, then the "did you
+  back up?" prompt defaulted to *no* and called `exit 1`, failing the install
+  half-way. Both prompts now default to the safe answer (keep your configs), the
+  two volume keys are distinguished instead of "UP vs everything else", and
+  nothing in the installer can abort an update any more
+- **`--restore` had no safety net**: it overwrote the config dir with no way
+  back. It now takes a `pre-restore:<snapshot>` snapshot first, so a wrong
+  restore is itself restorable
+- **`--apply-uname <file>` rewrote `uname.txt` non-atomically** — `grep -v > file`
+  truncates the live file before writing it, which is exactly the
+  crash-leaves-an-empty-config failure this module exists to prevent. Now
+  temp + rename, and the pointless `.bak` is gone
+- **`.stage.*` / `.restore.*` / `.heal.*` leftovers** from a killed snapshot were
+  never cleaned and *were* counted by `du` against `BACKUP_MAX_MB`, so they could
+  evict real snapshots. Swept before every snapshot now
+- **busybox was a hard dependency of `--apply-* <file>`** while documentation
+  called it optional: `append_to_default` and the list dedupe ran `busybox awk`
+  unconditionally. Both now fall back to plain `awk`
+- **`version_ge` broke on tagged versions**: `v2.2.0-rc1` produced a numeric test
+  error, which the caller read as "unsupported susfs". Non-numeric suffixes are
+  stripped before comparing
+- **`uninstall.sh` left `crond` running** with a crontab pointing at scripts that
+  no longer exist; it is killed on uninstall
+- **`cron.log` grew without bound**; rotated to the last 500 lines past 256 KB
+- **status/backup intervals were read once at service start**, so changing
+  `STATUS_UPDATE_INTERVAL` in the WebUI did nothing until reboot. Re-read every
+  tick
+- **`--help|*` swallowed typos**: an unknown flag printed help and exited 0. It
+  now prints the offending flag and exits 1
+- `BACKUP_MIN_INTERVAL` fallback was 60 while the shipped default is 300
+- the WebUI log viewer injected log text with `innerHTML` unescaped (user paths
+  and script names could break the layout); it goes through `escapeHtml` now
+- saving an **empty** config produced a 0-byte file, which `--self-heal` then
+  treated as crash damage and restored over. Empty saves write `# empty` instead
+
+### Changed
+
+- **snapshot commands are serialised**: snapshot, restore and self-heal take a
+  reentrant lock directory (`.lock`, stale after 5 s) so the WebUI save path and
+  the service timer can no longer prune each other's snapshots
+- **change detection uses content hashes** (`md5sum`, falling back to `cksum`)
+  instead of `ls -l`: two edits in the same second, or an edit that keeps the
+  size, now count as a change
+- links that pointed at upstream accounts or at a repository that does not exist
+  (`weblate`, Telegram group, GitHub issues, "author" / "repo" in About) are
+  removed; the About dialog shows this project instead of someone else's profile
+- every shipped UserHub wrapper script now says `#author=NeSuSFSM`
+- `package.json`: author/project name/version fixed, `lint` no longer silently
+  rewrites files (`lint:fix` does that instead), pnpm version aligned
+- dead code removed: unused imports across the WebUI (14 lint errors → 0), the
+  duplicate `refreshListIfDirty`, the orphaned "add a language" dialog
+
+### Build
+
+- the WebUI build fingerprint now includes `*.md` — editing a document used to
+  be invisible to the cache and shipped stale docs
+- `LICENSE` and `NOTICE` are copied into the zip: GPL-3.0 requires the license to
+  travel with the binary, not just with the repository
+- `local-build.sh` refuses to build when `versionCode` does not match
+  `MAJOR*10000 + MINOR*100 + PATCH`; the zip is named after the version
+  (`nesusfsm_v1.4.0.zip`) instead of the code
+- **WebUI bundle split**: CodeMirror and `marked` are now dynamic imports, so the
+  first paint no longer carries them. `index.js` went from 698 KB to 357 KB
+  (gzip 198 KB → 89 KB); the editor chunk (292 KB) loads the first time a file is
+  edited, `marked` (45 KB) the first time a document is opened
+
+### Project
+
+- the tree is under git now, with tags per release and the versioning rule
+  documented in `README.md`
+
+## [v1.3.2]
+
+Donation cards removed.
+
+- the support/donate card on Home (`#support-card`) and the donate box on More
+  (`#donate-link-btn`) are gone, together with their click handlers, their CSS and
+  the `donate_title` / `donate_link_label` / `donate_home_hint` strings in every
+  locale file. Both opened the upstream author's sponsor page while carrying this
+  fork's name in the label, which was misleading in exactly one direction
+- also dropped the `resusfs_support_dismissed` localStorage flag handling that
+  belonged to the removed card
+
+## [v1.3.1]
+
+Documentation is part of the module now, and there is a document for the backup page.
+
+- **docs are bundled, not fetched**: `utils/docs.js` no longer requests
+  `raw.githubusercontent.com/ahmed-alnassif/...` (a repository that does not exist);
+  the Markdown in `webui/docs/` is imported at build time with `?raw`, so opening a
+  document is instant, offline, and cannot break when GitHub is unreachable or the
+  branch is renamed
+- **English + Simplified Chinese** for every document; the language follows the UI
+  language (anything starting with `zh` gets the `_zh-CN` file)
+- **new document for the Backup page** (`backup.md` / `backup_zh-CN.md`): where
+  snapshots live, what is tracked, retention keys, the early-boot write ban, restore
+  and self-heal semantics, and how to rescue a `module.prop` that lost its
+  description
+- documents rewritten for this fork: the LKM sections and every reference to
+  downloading `ksu_susfs` are gone, the CLI table matches the current subcommands,
+  and the translation guide describes editing `locales/strings/*.xml` instead of a
+  Crowdin project
+- `more` page lists the new document; `more_backup` added to `en.xml` / `zh-CN.xml`
+- removed the stray `<script src="./utils/docs.js">` entry from `index.html` (the
+  module was already imported through `more.js`, so it was bundled twice)
+- removed `module/late-load.sh`, orphaned since the hot-install hook was dropped
+
+## [v1.3.0]
+
+No more downloads, plus a backup page.
+
+- **`ksu_susfs` download logic removed**: `download_file` and `update_susfs_tool` are
+  gone, `--update-tool` no longer exists, and nothing in this module touches the
+  network. If `ksu_susfs` is missing, install and its status line tell you to put the
+  file at `/data/adb/ksu/bin/ksu_susfs` yourself
+- the small FAB on Home and SuSFS now triggers a snapshot instead of a download
+- **new Backup page** (`page/backup`): snapshot count, size in use, retention, auto
+  backup state, boot stage, `module.prop` cold-copy state, a newest-first snapshot
+  list with one-tap restore, and *Back up now* / *Self-heal* / *Refresh* buttons
+- new machine-readable CLI output so the UI never parses log text:
+  `--backups-json` and `--backup-status-json`
+- **i18n**: English and 简体中文 are the two maintained locales. 26 new keys, the 27
+  keys `zh-CN` was missing, and ~30 machine-translated entries fixed (`向上路径` for
+  "Sus Paths", `未命名Spoof` for "Uname Spoof", `启用_avc_log_spoofing`,
+  `ReSuSSFS`/`ReSFS` brand names, `simmonpunk`, `:red_heart`, `行 动`, `瓷块` …)
+- every other locale is an empty stub and falls back to English
+
+## [v1.2.0]
+
+Hardening pass on the status writer, `module.prop`, backups and the build.
+
+- **status writes are hard-blocked during early boot**: `post-fs-data` sets
+  `boot_stage=early`, and `--status-report` refuses in that state even with
+  `--force`; `boot-completed` (or the service, as a fallback) sets it to `late`
+- **`module.prop` cold copy**: `module.prop.keep` in the backup dir, rewritten only
+  when `versionCode` changes. If the prop is left with nothing but a description
+  line, or gets truncated to 0 bytes, it is restored from that copy before any
+  status write and by `--self-heal`
+- **snapshots are compressed**: `snap-<time>.tar.gz` using the tar+gzip Android
+  ships (toybox) or busybox; plain directory snapshot only when neither exists
+- **retention limits**: `BACKUP_MAX_AGE_DAYS` (7), `BACKUP_MAX_MB` (20) and
+  `BACKUP_MIN_INTERVAL` (300s) added on top of `KEEP_BACKUPS` (12)
+- `--backups` now prints the retention limits and the size in use
+- `--status` reports backup size, retention, cold-copy state and boot stage
+- **build reuses caches**: `webui/node_modules` persists, `pnpm install` is skipped
+  when `package.json`/lockfile are unchanged, and `vite build` is skipped when
+  nothing under `webui/` changed (`.build-cache/deps.md5`, `webroot.md5`);
+  `--force`, `--skip-webui`, `--clean` flags added; build happens in place so
+  `module/` is directly flashable
+
+## [v1.1.0]
+
+Rename and crash-safety pass.
+
+- project name is **NeSuSFSM** / **NewSuSFSManager** (module id, paths and the CLI
+  name stay lowercase `nesusfsm` so the shell and file paths do not change)
+- `service.sh` no longer rewrites `module.prop` every 5 seconds; one 30s tick drives
+  a throttled status write (`STATUS_UPDATE_INTERVAL`, default 600s) and a periodic
+  snapshot (`AUTO_BACKUP_INTERVAL`, default 1800s)
+- no status write before `sys.boot_completed` + `STATUS_MIN_UPTIME` (default 120s),
+  and no config writes at all during `post-fs-data`
+- added the backup subsystem: snapshots in `/data/adb/nesusfsm_backups/snap-*`,
+  taken after every config change and on a timer, rotated by `KEEP_BACKUPS` (12)
+- added `--backup`, `--backups`, `--restore`, `--self-heal`
+- `self-heal` restores tracked files that vanished or were truncated, and
+  `module.prop` from `module.prop.baseline`
+- every write is now temp-file + rename, including the WebUI config editor, the
+  toggle save and the UserHub script save
+- WebUI saves trigger a snapshot; `--status-report force` bypasses the throttle
+- `config.txt` documents the new keys
+
+## [v1.0.0] — fork of ReSuSFS v26.10.23
+
+`nesusfsm` starts from upstream ReSuSFS `v26.10.23` (`versionCode 22`) and removes
+everything that touches the kernel side.
+
+### Removed
+
+- `get_susfs_guard_lkm`, `download_susfs_guard_lkm`, `load_susfs_lkm`,
+  `export SUSFS_LKM` — the entire LKM download/load path
+- `insmod` / `rmmod` / `susfs_insmod` / KMI-to-`.ko` mapping
+- `load_susfs_lkm` call in `post-fs-data.sh`
+- `download_susfs_guard_lkm` calls in `customize.sh` and `action.sh`
+- `update_susfs || exit 1` hard failure at install and on Action
+- `lkm` tag and "Built-in & LKM Supported" claims in `module.prop` / `module.yaml`
+- `updateJson` (it pointed at the upstream repo, so this module would have been
+  silently replaced by upstream releases)
+- upstream `.github/` CI, funding and community links
+
+### Changed
+
+- module id / paths / symlink renamed to `nesusfsm`
+  (`/data/adb/modules/nesusfsm`, `/data/adb/nesusfsm`, `/data/adb/ksu/bin/nesusfsm`)
+- main CLI `ReSuSFS.sh` → `nesusfsm.sh`; `ReSuSFS_apply-*.sh` → `nesusfsm_apply-*.sh`
+- `utils.sh`: `update_susfs` → `update_susfs_tool` (opt-in only, via `--update-tool`);
+  added `check_kernel_susfs` / `check_susfs_tool` as observation-only preflight
+- `customize.sh`: portable volume-key detection (no bash process substitution),
+  non-fatal when `ksu_susfs` is absent, removed the `hotinstall.sh` declaration
+  (that file never existed upstream)
+- `action.sh`: now runs `--reload` (reapply all configs) instead of downloading anything
+- `uninstall.sh`: no longer deletes the shared `ksu_susfs` binary
+- `status_report`: rewrites `module.prop` only when the status line actually changed
+- `show_status`: prints a real kernel/tool/version/feature report
+- banner no longer suppressed incorrectly when `WEBUI_QUIET` is unset
+
+### Added
+
+- `--reload` — reapply every late-stage config without rebooting
+  (also wired to the module Action button and WebUI)
+- `--update-tool` — refresh only the `ksu_susfs` userspace binary, arm64 only
+- `NOTICE` with upstream attribution (GPL-3.0 derivative work)
+
+### Unchanged
+
+Config pipeline, `sus_paths_loop`, UserHub, cron scheduling, backup/restore, WebUI,
+translations, GPL-3.0-only license.

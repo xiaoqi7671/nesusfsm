@@ -1,0 +1,5 @@
+build/
+webui/node_modules/
+module/webroot/
+.build-cache/
+*.zip

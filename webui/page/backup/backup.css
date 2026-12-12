@@ -1,0 +1,114 @@
+/* Backup page */
+.bk-overview {
+    background-color: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+}
+
+.bk-hint {
+    margin: 0 0 4px 0;
+    font-size: 0.85em;
+    opacity: 0.8;
+    line-height: 1.5;
+}
+
+.bk-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 6px 0 2px 0;
+}
+
+.bk-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background-color: var(--md-sys-color-surface-container-highest, rgba(128, 128, 128, 0.12));
+}
+
+.bk-stat-label {
+    font-size: 0.72em;
+    opacity: 0.7;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.bk-stat-value {
+    font-size: 0.95em;
+    font-weight: 500;
+    word-break: break-word;
+}
+
+.bk-stat-value.warn {
+    color: var(--md-sys-color-error);
+}
+
+.bk-stat-value.ok {
+    color: #4CAF50;
+}
+
+.bk-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.bk-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.bk-empty {
+    font-size: 0.9em;
+    opacity: 0.7;
+    padding: 8px 2px;
+}
+
+.bk-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background-color: var(--md-sys-color-surface-container-highest, rgba(128, 128, 128, 0.1));
+}
+
+.bk-row-main {
+    flex-grow: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.bk-row-name {
+    font-size: 0.92em;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.bk-row-meta {
+    font-size: 0.75em;
+    opacity: 0.7;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bk-badge {
+    font-size: 0.65em;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background-color: #4CAF50;
+    color: #fff;
+    letter-spacing: 0.04em;
+}

@@ -1,0 +1,30 @@
+<div class="body-content constant-height">
+    <!-- Overview -->
+    <div class="box translucent bk-overview">
+        <h2 data-i18n="backup_page_title"></h2>
+        <p class="bk-hint" data-i18n="backup_page_hint"></p>
+        <div class="bk-stats" id="bk-stats"></div>
+        <div class="bk-actions">
+            <md-filled-button id="bk-now-btn">
+                <md-icon slot="icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="M440-320v-326L336-542l-56-58 200-200 200 200-56 58-104-104v326h-80ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></svg>
+                </md-icon>
+                <span data-i18n="backup_now"></span>
+            </md-filled-button>
+            <md-text-button id="bk-heal-btn">
+                <span data-i18n="backup_heal"></span>
+            </md-text-button>
+            <md-text-button id="bk-refresh-btn">
+                <span data-i18n="backup_refresh"></span>
+            </md-text-button>
+        </div>
+    </div>
+
+    <!-- Snapshot list -->
+    <div class="box translucent">
+        <h2 data-i18n="backup_list_title"></h2>
+        <div class="bk-list" id="bk-list"></div>
+    </div>
+
+    <div class="placeholder"></div>
+</div>

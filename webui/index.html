@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NeSuSFSM</title>
+    <link rel="stylesheet" href="./index.css" type="text/css">
+    <script type="module" crossorigin src="./index.js"></script>
+</head>
+<body>
+    <!-- Header -->
+    <div class="header blur-box" unresolved>
+        <md-icon-button class="back-button">
+            <md-icon flip-icon-in-rtl="true">
+                <svg xmlns="http://www.w3.org/2000/svg" height="22px" viewBox="0 -960 960 960" width="22px"><path d="M640-80 240-480l400-400 71 71-329 329 329 329-71 71Z"/></svg>
+            </md-icon>
+        </md-icon-button>
+        <div class="title-container">
+            <div>
+                <span id="title">NeSuSFSM </span>
+                <span id="version-text"></span>
+            </div>
+            <div class="file-name-editor">
+                <span></span>
+                <input type="text" id="file-name-input" autocapitalize="off" readonly>
+                <span></span>
+            </div>
+        </div>
+        <md-icon-button class="header-btn" id="line-wrap-btn" toggle aria-label="Enable line wrapping" aria-label-selected="Disable line wrapping" title="Toggle line wrapping">
+            <md-icon><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="M588-132 440-280l148-148 56 58-50 50h96q29 0 49.5-20.5T760-390q0-29-20.5-49.5T690-460H160v-80h530q63 0 106.5 43.5T840-390q0 63-43.5 106.5T690-240h-96l50 50-56 58ZM160-240v-80h200v80H160Zm0-440v-80h640v80H160Z"/></svg></md-icon>
+            <md-icon slot="selected"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="M588-132 440-280l148-148 56 58-50 50h96q29 0 49.5-20.5T760-390q0-29-20.5-49.5T690-460H160v-80h530q63 0 106.5 43.5T840-390q0 63-43.5 106.5T690-240h-96l50 50-56 58ZM160-240v-80h200v80H160Zm0-440v-80h640v80H160Z"/></svg></md-icon>
+        </md-icon-button>
+        <md-icon-button class="header-btn sort-header-btn" id="sort-btn" title="Sort">
+            <md-icon>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="M120-240v-80h240v80H120Zm0-200v-80h480v80H120Zm0-200v-80h720v80H120Z"/></svg>
+            </md-icon>
+        </md-icon-button>
+        <md-icon-button class="header-btn search-header-btn" id="search-btn" title="Search">
+            <md-icon>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="M784-120 532-372q-30 24-69 38t-83 14q-109 0-184.5-75.5T120-580q0-109 75.5-184.5T380-840q109 0 184.5 75.5T640-580q0 44-14 83t-38 69l252 252-56 56ZM380-400q75 0 127.5-52.5T560-580q0-75-52.5-127.5T380-760q-75 0-127.5 52.5T200-580q0 75 52.5 127.5T380-400Z"/></svg>
+            </md-icon>
+        </md-icon-button>
+        <md-icon-button class="header-btn reboot-header-btn" id="reboot-btn" title="Reboot">
+            <md-icon>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="M440-122q-121-15-200.5-105.5T160-440q0-66 26-126.5T260-672l57 57q-38 34-57.5 79T240-440q0 88 56 155.5T440-202v80Zm80 0v-80q87-16 143.5-83T720-440q0-100-70-170t-170-70h-3l44 44-56 56-140-140 140-140 56 56-44 44h3q134 0 227 93t93 227q0 120-79.5 210.5T520-122Z"/></svg>
+            </md-icon>
+        </md-icon-button>
+        <md-icon-button class="header-btn" id="clear-logs-btn" title="Clear">
+            <md-icon>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z"/></svg>
+            </md-icon>
+        </md-icon-button>
+        <md-icon-button class="header-btn" id="save-btn">
+            <md-icon><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="M840-680v480q0 33-23.5 56.5T760-120H200q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h480l160 160Zm-80 34L646-760H200v560h560v-446ZM565-275q35-35 35-85t-35-85q-35-35-85-35t-85 35q-35 35-35 85t35 85q35 35 85 35t85-35ZM240-560h360v-160H240v160Zm-40-86v446-560 114Z"/></svg></md-icon>
+        </md-icon-button>
+        <div class="search-bar" id="search-bar">
+            <md-icon-button class="search-back-btn" id="search-back-btn">
+                <md-icon flip-icon-in-rtl="true">
+                    <svg xmlns="http://www.w3.org/2000/svg" height="22px" viewBox="0 -960 960 960" width="22px"><path d="M640-80 240-480l400-400 71 71-329 329 329 329-71 71Z"/></svg>
+                </md-icon>
+            </md-icon-button>
+            <input type="text" id="search-input" class="search-input" autocomplete="off">
+            <md-icon-button class="search-clear-btn" id="search-clear-btn">
+                <md-icon>
+                    <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg>
+                </md-icon>
+            </md-icon-button>
+        </div>
+    </div>
+
+    <!-- Content -->
+    <div class="content" id="content-container">
+        <!-- page content will be loaded here -->
+    </div>
+
+    <!-- Custom background -->
+    <div class="custom-bg" id="custom-bg">
+        <img id="custom-bg-img" src="" alt="">
+    </div>
+
+    <!-- Rick Roll overlay -->
+    <div class="overlay" id="rick-roll" unresolved>
+        <div class="rr-content">
+            <div class="rr-image-box">
+                <div class="youtube-spinner"></div>
+                <image id="rick-roll-image" src="https://i.ytimg.com/vi/dQw4w9WgXcQ/hq720.jpg?sqp=-oaymwEcCNAFEJQDSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&amp;rs=AOn4CLDRxusbm2_TGTnDWEIhBTYW2cUQkw"></image>
+            </div>
+            <button class="close-rr-btn">
+                <span id="rr-coundown">5</span>
+                <span>&#10072;</span>
+                <span>&#x2715;</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Prompt -->
+    <div class="prompt-container" unresolved>
+        <div class="prompt" id="prompt">
+            <span class="prompt-text"></span>
+            <md-text-button class="prompt-btn"></md-text-button>
+        </div>
+    </div>
+
+    <!-- Bottom Bar -->
+    <div class="bottom-bar blur-box" unresolved>
+        <div class="bottom-bar-item" id="home" page="home" selected>
+            <md-icon><svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px"><path d="M240-200h120v-240h240v240h120v-360L480-740 240-560v360Zm-80 80v-480l320-240 320 240v480H520v-240h-80v240H160Zm320-350Z"/></svg></md-icon>
+            <md-icon slot="selected"><svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px"><path d="M160-120v-480l320-240 320 240v480H560v-280H400v280H160Z"/></svg></md-icon>
+            <div class="bottom-bar-item-text">
+                <span data-i18n="footer_home"></span>
+            </div>
+        </div>
+        <div class="bottom-bar-item" id="userhub" page="userhub">
+            <md-icon><svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px"><path d="M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160Zm0-80h640v-400H160v400Zm140-40-56-56 103-104-104-104 57-56 160 160-160 160Zm180 0v-80h240v80H480Z"/></svg></md-icon>
+            <md-icon slot="selected"><svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px"><path d="m300-280-56-56 103-104-104-104 57-56 160 160-160 160Zm180 0v-80h240v80H480ZM160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h363q-2 10-2.5 19.5T520-760q0 33 8.5 63.5T552-640H160v400h640v-283q22-4 42-11t38-18v312q0 33-23.5 56.5T800-160H160Zm560-440v-120H600v-80h120v-120h80v120h120v80H800v120h-80Z"/></svg></md-icon>
+            <div class="bottom-bar-item-text">
+                <span data-i18n="footer_userhub"></span>
+            </div>
+        </div>
+        <div class="bottom-bar-item" id="susfs" page="susfs">
+            <md-icon><svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px"><path d="M480-80q-139-35-229.5-159.5T160-516v-244l320-120 320 120v244q0 152-90.5 276.5T480-80Zm0-84q97-30 162-118.5T718-480H480v-315l-240 90v207q1 3 2 8h238v316Z"/></svg></md-icon>
+            <md-icon slot="selected"><svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px"><path d="M480-80q-139-35-229.5-159.5T160-516v-244l320-120 320 120v244q0 152-90.5 276.5T480-80Z"/></svg></md-icon>
+            <div class="bottom-bar-item-text">
+                <span data-i18n="footer_susfs"></span>
+            </div>
+        </div>
+        <div class="bottom-bar-item" id="backup" page="backup">
+            <md-icon><svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px"><path d="M480-160q-134 0-227-93t-93-227q0-134 93-227t227-93q69 0 132 28.5T720-690v-110h80v280H520v-80h168q-32-56-87.5-88T480-720q-100 0-170 70t-70 170q0 100 70 170t170 70q77 0 139-44t87-116h84q-28 106-114 173t-196 67Z"/></svg></md-icon>
+            <md-icon slot="selected"><svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px"><path d="M480-80q-134 0-227-93t-93-227q0-134 93-227t227-93q69 0 132 28.5T720-610v-110h80v280H520v-80h168q-32-56-87.5-88T480-640q-100 0-170 70t-70 170q0 100 70 170t170 70q77 0 139-44t87-116h84q-28 106-114 173T480-80Z"/></svg></md-icon>
+            <div class="bottom-bar-item-text">
+                <span data-i18n="footer_backup"></span>
+            </div>
+        </div>
+        <div class="bottom-bar-item" id="more" page="more">
+            <md-icon><svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px"><path d="M440-280h80v-240h-80v240Zm40-320q17 0 28.5-11.5T520-640q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640q0 17 11.5 28.5T480-600Zm0 520q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z"/></svg></md-icon>
+            <md-icon slot="selected"><svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px"><path d="M440-280h80v-240h-80v240Zm40-320q17 0 28.5-11.5T520-640q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640q0 17 11.5 28.5T480-600Zm0 520q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Z"/></svg></md-icon>
+            <div class="bottom-bar-item-text">
+                <span data-i18n="footer_more"></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Terminals and Editors -->
+    <div class="constant-height slide-menu" id="edit-content">
+        <div id="edit-input"></div>
+    </div>
+
+    <div class="constant-height blur-box slide-menu" id="action-terminal">
+        <div class="terminal" id="action-terminal-content"></div>
+        <div class="slide-menu-bottom-padding"></div>
+    </div>
+
+    <div class="constant-height blur-box slide-menu" id="logs-terminal">
+        <div class="terminal" id="logs-terminal-content"></div>
+        <div class="slide-menu-bottom-padding"></div>
+    </div>
+
+    <div class="document-content blur-box constant-height slide-menu" id="about-document">
+        <div class="documents" id="about-document-content"></div>
+        <div class="credit-marked">Markdown Parser by markedjs/marked</div>
+        <div class="slide-menu-bottom-padding"></div>
+    </div>
+
+    <!-- Floating Action Buttons -->
+    <div class="fab-container action-container" unresolved>
+        <div class="action-group">
+            <md-fab variant="primary" size="small" id="userhub-log-fab" class="userhub-log-button">
+                <md-icon slot="icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="M280-280h280v-80H280v80Zm0-160h400v-80H280v80Zm0-160h400v-80H280v80Zm-80 480q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0-560v560-560Z"/></svg>
+                </md-icon>
+            </md-fab>
+            <md-fab variant="primary" size="small" id="force-update-btn" class="force-update-button">
+                <md-icon slot="icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px"><path d="M440-320v-326L336-542l-56-58 200-200 200 200-56 58-104-104v326h-80ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/></svg>
+                </md-icon>
+            </md-fab>
+            <div class="action-stack">
+                <md-fab variant="primary" id="action-btn" class="action-button">
+                    <md-icon slot="icon">
+                        <svg xmlns="http://www.w3.org/2000/svg" height="34px" viewBox="0 -960 960 960" width="34px"><path d="M320-200v-560l440 280-440 280Z"/></svg>
+                    </md-icon>
+                </md-fab>
+                <md-fab variant="primary" size="small" id="reboot-terminal-btn" class="reboot-terminal-button">
+                    <md-icon slot="icon">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="M440-122q-121-15-200.5-105.5T160-440q0-66 26-126.5T260-672l57 57q-38 34-57.5 79T240-440q0 88 56 155.5T440-202v80Zm80 0v-80q87-16 143.5-83T720-440q0-100-70-170t-170-70h-3l44 44-56 56-140-140 140-140 56 56-44 44h3q134 0 227 93t93 227q0 120-79.5 210.5T520-122Z"/></svg>
+                    </md-icon>
+                </md-fab>
+                <md-fab variant="primary" id="close-terminal" class="action-button" variant="secondary">
+                    <md-icon slot="icon">
+                        <svg xmlns="http://www.w3.org/2000/svg" height="34px" viewBox="0 -960 960 960" width="34px"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg>
+                    </md-icon>
+                </md-fab>
+            </div>
+        </div>
+    </div>
+
+    <!-- Dialogs -->
+    <div class="dialog-wrapper" unresolved>
+        <!-- Enabled-features dialog (opened from the home page status box) -->
+        <md-dialog id="features-dialog">
+            <div slot="headline" data-i18n="features_title"></div>
+            <div slot="content">
+                <div class="features-meta">
+                    <div class="features-meta-row">
+                        <span data-i18n="features_version"></span>
+                        <span id="features-version">-</span>
+                    </div>
+                    <div class="features-meta-row">
+                        <span data-i18n="features_variant"></span>
+                        <span id="features-variant">-</span>
+                    </div>
+                </div>
+                <div class="features-list" id="features-list"></div>
+            </div>
+            <div slot="actions">
+                <md-text-button class="close-btn" data-i18n="global_close"></md-text-button>
+            </div>
+        </md-dialog>
+
+        <!-- New Script dialog (UserHub) -->
+        <md-dialog id="new-script-dialog">
+            <div slot="headline" data-i18n="userhub_new_script"></div>
+            <div slot="content">
+                <md-outlined-text-field id="new-script-name" placeholder="my-script.sh" style="width: 100%;"></md-outlined-text-field>
+            </div>
+            <div slot="actions">
+                <md-text-button id="new-script-cancel" data-i18n="global_cancel"></md-text-button>
+                <md-filled-button id="new-script-create" data-i18n="global_confirm"></md-filled-button>
+            </div>
+        </md-dialog>
+        <!-- Tag editor (UserHub) -->
+        <md-dialog id="tag-edit-dialog">
+            <div slot="headline" data-i18n="userhub_edit_tags"></div>
+            <div slot="content">
+                <md-outlined-text-field id="tag-edit-input" placeholder="performance, privacy, boot" style="width: 100%;"></md-outlined-text-field>
+            </div>
+            <div slot="actions">
+                <md-text-button id="tag-edit-cancel" data-i18n="global_cancel"></md-text-button>
+                <md-filled-button id="tag-edit-save" data-i18n="global_confirm"></md-filled-button>
+            </div>
+        </md-dialog>
+        <!-- Unsaved changes confirmation (shared editor) -->
+        <md-dialog id="unsaved-changes-dialog">
+            <div slot="headline" data-i18n="editor_unsaved_title"></div>
+            <div slot="content">
+                <p data-i18n="editor_unsaved_message"></p>
+            </div>
+            <div slot="actions">
+                <md-text-button id="unsaved-discard-btn" data-i18n="editor_discard"></md-text-button>
+                <md-text-button id="unsaved-continue-btn" data-i18n="global_cancel"></md-text-button>
+                <md-filled-button id="unsaved-save-btn" data-i18n="global_confirm"></md-filled-button>
+            </div>
+        </md-dialog>
+
+        <!-- Language -->
+        <md-dialog id="language-overlay">
+            <div slot="headline" data-i18n="control_panel_language"></div>
+            <div slot="content">
+                <form id="language-form" method="dialog"></form>
+            </div>
+            <div slot="actions">
+                <md-text-button class="close-btn" value="cancel" data-i18n="global_close"></md-text-button>
+            </div>
+        </md-dialog>
+
+        <!-- File Selector Dialog -->
+        <md-dialog id="file-selector-dialog">
+            <div slot="headline" class="file-selector-header">
+                <md-icon-button class="file-selector-back-button">
+                    <md-icon flip-icon-in-rtl="true">
+                        <svg xmlns="http://www.w3.org/2000/svg" height="22px" viewBox="0 -960 960 960" width="22px"><path d="M640-80 240-480l400-400 71 71-329 329 329 329-71 71Z"/></svg>
+                    </md-icon>
+                </md-icon-button>
+                <div class="current-path">/storage/emulated/0/Download</div>
+            </div>
+            <div slot="content">
+                <div class="file-list"></div>
+            </div>
+            <div slot="actions">
+                <md-text-button class="close-selector" data-i18n="global_close"></md-text-button>
+            </div>
+        </md-dialog>
+
+        <!-- Documentation Overlays -->
+        <md-dialog id="usage-docs" class="docs">
+            <div slot="headline" data-i18n="more_usage"></div>
+            <div slot="content">
+                <div class="documents">
+                    <div id="usage-content"></div>
+                    <div class="credit-marked">Markdown Parser by markedjs/marked</div>
+                </div>
+            </div>
+            <div slot="actions">
+                <md-text-button class="close-btn" data-i18n="global_close"></md-text-button>
+            </div>
+        </md-dialog>
+
+        <md-dialog id="hiding-docs" class="docs">
+            <div slot="headline" data-i18n="more_hiding"></div>
+            <div slot="content">
+                <div class="documents">
+                    <div id="hiding-content"></div>
+                    <div class="credit-marked">Markdown Parser by markedjs/marked</div>
+                </div>
+            </div>
+            <div slot="actions">
+                <md-text-button class="close-btn" data-i18n="global_close"></md-text-button>
+            </div>
+        </md-dialog>
+
+        <md-dialog id="backup-docs" class="docs">
+            <div slot="headline" data-i18n="more_backup"></div>
+            <div slot="content">
+                <div class="documents">
+                    <div id="backup-content"></div>
+                    <div class="credit-marked">Markdown Parser by markedjs/marked</div>
+                </div>
+            </div>
+            <div slot="actions">
+                <md-text-button class="close-btn" data-i18n="global_close"></md-text-button>
+            </div>
+        </md-dialog>
+
+        <md-dialog id="faq-docs" class="docs">
+            <div slot="headline" data-i18n="more_faq"></div>
+            <div slot="content">
+                <div class="documents">
+                    <div id="faq-content"></div>
+                    <div class="credit-marked">Markdown Parser by markedjs/marked</div>
+                </div>
+            </div>
+            <div slot="actions">
+                <md-text-button class="close-btn" data-i18n="global_close"></md-text-button>
+            </div>
+        </md-dialog>
+
+        <!-- About -->
+        <md-dialog id="about-dialog">
+            <div slot="headline" data-i18n="about_title"></div>
+            <div slot="content">
+                <div class="about-content">
+                    <p class="about-name">NeSuSFSM</p>
+                    <p class="about-version" id="about-version-text"></p>
+                    <div class="about-row">
+                        <span data-i18n="about_author"></span>
+                        <span>NeSuSFSM</span>
+                    </div>
+                    <div class="about-row">
+                        <span data-i18n="about_license"></span>
+                        <span><a href="#" id="about-license-link">GPLv3</a></span>
+                    </div>
+                </div>
+            </div>
+            <div slot="actions">
+                <md-text-button class="close-btn" data-i18n="global_close"></md-text-button>
+            </div>
+        </md-dialog>
+        <!-- Sort options (UserHub) -->
+        <md-dialog id="sort-dialog">
+            <div slot="headline" data-i18n="userhub_sort_title"></div>
+            <div slot="content">
+                <div class="sort-option">
+                    <md-radio name="sort-option" id="sort-name-asc" value="name_asc" touch-target="wrapper"></md-radio>
+                    <label for="sort-name-asc" data-i18n="userhub_sort_name_asc"></label>
+                </div>
+                <div class="sort-option">
+                    <md-radio name="sort-option" id="sort-name-desc" value="name_desc" touch-target="wrapper"></md-radio>
+                    <label for="sort-name-desc" data-i18n="userhub_sort_name_desc"></label>
+                </div>
+                <div class="sort-option">
+                    <md-radio name="sort-option" id="sort-enabled-first" value="enabled_first" touch-target="wrapper"></md-radio>
+                    <label for="sort-enabled-first" data-i18n="userhub_sort_enabled_first"></label>
+                </div>
+                <div class="sort-option">
+                    <md-radio name="sort-option" id="sort-modified-desc" value="modified_desc" touch-target="wrapper"></md-radio>
+                    <label for="sort-modified-desc" data-i18n="userhub_sort_modified_desc"></label>
+                </div>
+                <div class="sort-option">
+                    <md-radio name="sort-option" id="sort-modified-asc" value="modified_asc" touch-target="wrapper"></md-radio>
+                    <label for="sort-modified-asc" data-i18n="userhub_sort_modified_asc"></label>
+                </div>
+            </div>
+            <div slot="actions">
+                <md-text-button class="close-btn" data-i18n="global_close"></md-text-button>
+            </div>
+        </md-dialog>
+        <!-- Reboot confirmation -->
+        <md-dialog id="reboot-dialog">
+            <div slot="headline" data-i18n="reboot_dialog_title"></div>
+            <div slot="content">
+                <p data-i18n="reboot_dialog_message"></p>
+            </div>
+            <div slot="actions">
+                <md-text-button class="close-btn" data-i18n="global_cancel"></md-text-button>
+                <md-filled-button id="reboot-confirm-btn" data-i18n="global_reboot"></md-filled-button>
+            </div>
+        </md-dialog>
+    </div>
+</body>
+</html>

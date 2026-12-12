@@ -1,0 +1,526 @@
+#!/bin/sh
+# NeSuSFSM - NewSuSFSManager
+# manager-only: nothing in this file may load, download or insmod a kernel module.
+PATH=/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:/data/data/com.termux/files/usr/bin:$PATH
+MODDIR="/data/adb/modules/nesusfsm"
+PERSISTENT_DIR="/data/adb/nesusfsm"
+SUSFS_BIN="${SUSFS_BIN:-/data/adb/ksu/bin/ksu_susfs}"
+SUSFS_MIN_VERSION="v2.2.0"
+
+# backups live outside the config dir on purpose: if /data/adb/nesusfsm gets
+# truncated or wiped by a crash, the snapshots must still be there
+BACKUP_ROOT="/data/adb/nesusfsm_backups"
+STATE_DIR="$PERSISTENT_DIR/.state"
+BOOT_STAGE_FILE="$STATE_DIR/boot_stage"
+
+# cold copy of module.prop: written once per version, never on the status loop
+MODULE_PROP_KEEP="$BACKUP_ROOT/module.prop.keep"
+
+# every file this module rewrites or reads at boot: treated as unsafe storage
+SAFE_LIST="config.txt sus_paths.txt sus_paths_loop.txt sus_maps.txt kstat_paths.txt open_redirect.txt uname.txt cmdline_or_bootconfig.txt scripts_postfs.txt scripts_bootcompleted.txt scripts_cron.txt"
+
+banner() {
+	local dir="${1:-$MODDIR}"
+	local module_prop="$dir/module.prop"
+	local banner_file="$dir/banner"
+	local author=$(sed -n 's/^author=//p' "$module_prop" 2>/dev/null)
+	local version=$(sed -n 's/^version=//p' "$module_prop" 2>/dev/null)
+
+	[ -f "$banner_file" ] && cat "$banner_file"
+
+	echo "Authors:  ${author:-Unknown}"
+	echo "Version: ${version:-Unknown}"
+	echo
+}
+
+cfg_get() {
+	# cfg_get KEY DEFAULT [FILE]
+	_key="$1"
+	_default="$2"
+	_file="${3:-$PERSISTENT_DIR/config.txt}"
+	_val=$(grep "^${_key}=" "$_file" 2>/dev/null | tail -n1 | cut -d'=' -f2-)
+	[ -z "$_val" ] && _val="$_default"
+	echo "$_val"
+}
+
+get_all_files() {
+	local dir="$1"
+	find "$dir" -type f 2>/dev/null | sed "s|^$dir/||"
+}
+
+# --- boot stage ------------------------------------------------------------
+set_boot_stage() {
+	mkdir -p "$STATE_DIR" 2>/dev/null || return 1
+	echo "$1" > "$BOOT_STAGE_FILE.tmp.$$" 2>/dev/null &&
+		mv -f "$BOOT_STAGE_FILE.tmp.$$" "$BOOT_STAGE_FILE" 2>/dev/null
+}
+
+boot_stage() { cat "$BOOT_STAGE_FILE" 2>/dev/null; }
+
+# never touch files while the kernel is still coming up
+boot_settled() {
+	[ "$(getprop sys.boot_completed)" = "1" ] || return 1
+	_uptime=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+	[ -n "$_uptime" ] || return 1
+	[ "$_uptime" -ge "$(cfg_get STATUS_MIN_UPTIME 120)" ] || return 1
+	return 0
+}
+
+# --- write safety ----------------------------------------------------------
+# rename is atomic, "cat > file" is not: a crash mid-write leaves a truncated
+# config behind. Every write of a tracked file goes through this.
+atomic_write() {
+	# atomic_write <file>   (stdin -> file, atomically)
+	_target="$1"
+	[ -z "$_target" ] && return 1
+	_tmp="${_target}.tmp.$$"
+	cat > "$_tmp" || { rm -f "$_tmp"; return 1; }
+	mv -f "$_tmp" "$_target" || { rm -f "$_tmp"; return 1; }
+	return 0
+}
+
+# --- module.prop cold copy -------------------------------------------------
+module_prop_intact() {
+	# a prop that lost everything but the description line is not intact
+	[ -s "$1" ] || return 1
+	for _k in id name version versionCode author description; do
+		grep -q "^${_k}=." "$1" 2>/dev/null || return 1
+	done
+	return 0
+}
+
+# write the cold copy only when its versionCode differs from the installed one,
+# so the status loop never touches it
+module_prop_keep_sync() {
+	_src="$MODDIR/module.prop.baseline"
+	[ -s "$_src" ] || _src="$MODDIR/module.prop"
+	[ -s "$_src" ] || return 1
+
+	if [ -s "$MODULE_PROP_KEEP" ]; then
+		_new=$(sed -n 's/^versionCode=//p' "$_src" 2>/dev/null | head -n1)
+		_old=$(sed -n 's/^versionCode=//p' "$MODULE_PROP_KEEP" 2>/dev/null | head -n1)
+		if [ -n "$_new" ] && [ "$_new" = "$_old" ]; then
+			return 0
+		fi
+	fi
+
+	mkdir -p "$BACKUP_ROOT" 2>/dev/null
+	cat "$_src" > "$MODULE_PROP_KEEP.tmp.$$" 2>/dev/null &&
+		mv -f "$MODULE_PROP_KEEP.tmp.$$" "$MODULE_PROP_KEEP" 2>/dev/null
+}
+
+heal_module_prop() {
+	module_prop_intact "$MODDIR/module.prop" && return 0
+
+	for _c in "$MODULE_PROP_KEEP" "$MODDIR/module.prop.baseline"; do
+		[ -s "$_c" ] || continue
+		module_prop_intact "$_c" || continue
+		cp -f "$_c" "$MODDIR/module.prop.tmp.$$" 2>/dev/null &&
+			mv -f "$MODDIR/module.prop.tmp.$$" "$MODDIR/module.prop" 2>/dev/null || continue
+		echo "[+] module.prop restored from $(basename "$_c")"
+		echo "[$(date 2>/dev/null)] module.prop restored from $_c" >> "$PERSISTENT_DIR/backup.log" 2>/dev/null
+		return 0
+	done
+
+	echo "[!] module.prop is damaged and no usable copy was found"
+	return 1
+}
+
+# --- snapshot subsystem ----------------------------------------------------
+# android ships a tar+gzip (toybox) and KernelSU ships busybox; both are fine
+compressor() {
+	command -v busybox >/dev/null 2>&1 && { echo busybox; return 0; }
+	command -v tar >/dev/null 2>&1 && { echo tar; return 0; }
+	echo ""
+}
+
+snapshot_bases() {
+	# one base name per snapshot, oldest first
+	{
+		for _m in "$BACKUP_ROOT"/*.meta; do
+			[ -f "$_m" ] && basename "$_m" .meta
+		done
+		for _d in "$BACKUP_ROOT"/snap-*/; do
+			[ -d "$_d" ] && basename "$_d"
+		done
+	} 2>/dev/null | sort -u
+}
+
+snapshot_path() {
+	# snapshot_path <base> -> archive or dir
+	if [ -f "$BACKUP_ROOT/$1.tar.gz" ]; then
+		echo "$BACKUP_ROOT/$1.tar.gz"
+	elif [ -d "$BACKUP_ROOT/$1" ]; then
+		echo "$BACKUP_ROOT/$1"
+	fi
+}
+
+latest_backup() { snapshot_bases | tail -n1; }
+
+# content hash, not metadata: two edits within the same second, or an edit that
+# keeps the size, must still register as a change
+_hasher() {
+	if command -v md5sum >/dev/null 2>&1; then echo md5sum; return 0; fi
+	if command -v cksum >/dev/null 2>&1; then echo cksum; return 0; fi
+	echo ""
+}
+
+_hash_one() {
+	# _hash_one <file> -> digest, or size+mtime when no hasher exists
+	_h=$(_hasher)
+	case "$_h" in
+		md5sum) md5sum "$1" 2>/dev/null | cut -d' ' -f1 ;;
+		cksum)  cksum "$1" 2>/dev/null | cut -d' ' -f1-2 ;;
+		*)      ls -l "$1" 2>/dev/null | awk '{print $5, $6, $7, $8}' ;;
+	esac
+}
+
+config_fingerprint() {
+	{
+		for _f in $SAFE_LIST; do
+			[ -f "$PERSISTENT_DIR/$_f" ] || continue
+			printf '%s\t' "$_f"
+			_hash_one "$PERSISTENT_DIR/$_f"
+		done
+		if [ -d "$PERSISTENT_DIR/scripts" ]; then
+			find "$PERSISTENT_DIR/scripts" -type f 2>/dev/null | sort | while read -r _s; do
+				printf '%s\t' "${_s#$PERSISTENT_DIR/scripts/}"
+				_hash_one "$_s"
+			done
+		fi
+	} 2>/dev/null | { _h=$(_hasher); case "$_h" in md5sum) md5sum ;; cksum) cksum ;; *) cat ;; esac; } | cut -d' ' -f1
+}
+
+prune_backups() {
+	_keep=$(cfg_get KEEP_BACKUPS 12)
+	[ "$_keep" -ge 1 ] 2>/dev/null || _keep=12
+	_maxage=$(cfg_get BACKUP_MAX_AGE_DAYS 7)
+	_maxmb=$(cfg_get BACKUP_MAX_MB 20)
+
+	# 1) age
+	if [ "$_maxage" -ge 1 ] 2>/dev/null; then
+		find "$BACKUP_ROOT" -maxdepth 1 -name 'snap-*' -mtime +"$_maxage" 2>/dev/null |
+			while read -r _old; do rm -rf "$_old"; done
+	fi
+
+	# 2) count
+	_total=$(snapshot_bases | wc -l)
+	if [ "$_total" -gt "$_keep" ]; then
+		snapshot_bases | head -n $((_total - _keep)) | while read -r _b; do
+			rm -rf "$BACKUP_ROOT/$_b" "$BACKUP_ROOT/$_b.tar.gz" "$BACKUP_ROOT/$_b.meta"
+		done
+	fi
+
+	# 3) total size cap
+	[ "$_maxmb" -ge 1 ] 2>/dev/null || return 0
+	_used=$(du -sm "$BACKUP_ROOT" 2>/dev/null | cut -f1)
+	[ -z "$_used" ] && return 0
+	while [ "$_used" -gt "$_maxmb" ]; do
+		_b=$(snapshot_bases | head -n1)
+		[ -z "$_b" ] && break
+		rm -rf "$BACKUP_ROOT/$_b" "$BACKUP_ROOT/$_b.tar.gz" "$BACKUP_ROOT/$_b.meta"
+		_used=$(du -sm "$BACKUP_ROOT" 2>/dev/null | cut -f1)
+	done
+}
+
+# --- backup lock -----------------------------------------------------------
+# the WebUI save path and the service timer can try to snapshot at the same
+# time; without a lock one of them can prune the snapshot the other just wrote
+BACKUP_LOCK="$BACKUP_ROOT/.lock"
+
+backup_lock() {
+	# reentrant: --restore snapshots before restoring, and must not release the
+	# outer lock when the nested snapshot finishes
+	_BACKUP_LOCK_DEPTH=$((${_BACKUP_LOCK_DEPTH:-0} + 1))
+	[ "$_BACKUP_LOCK_DEPTH" -gt 1 ] && return 0
+	mkdir -p "$BACKUP_ROOT" 2>/dev/null
+	_i=0
+	while ! mkdir "$BACKUP_LOCK" 2>/dev/null; do
+		_i=$((_i + 1))
+		if [ "$_i" -ge 50 ]; then
+			# holder died mid-snapshot: the lock is a directory, never data
+			rm -rf "$BACKUP_LOCK"
+			mkdir "$BACKUP_LOCK" 2>/dev/null && break
+		fi
+		sleep 0.1 2>/dev/null || sleep 1
+	done
+	echo $$ > "$BACKUP_LOCK/pid" 2>/dev/null
+}
+
+backup_unlock() {
+	[ "${_BACKUP_LOCK_DEPTH:-0}" -gt 0 ] && _BACKUP_LOCK_DEPTH=$((_BACKUP_LOCK_DEPTH - 1))
+	[ "${_BACKUP_LOCK_DEPTH:-0}" -gt 0 ] && return 0
+	rm -rf "$BACKUP_LOCK" 2>/dev/null
+}
+
+# leftovers from a killed snapshot/restore/heal: invisible to prune_backups but
+# counted by du when the size cap is enforced, so they can evict real snapshots
+clean_backup_leftovers() {
+	rm -rf "$BACKUP_ROOT"/.stage.* "$BACKUP_ROOT"/.restore.* "$BACKUP_ROOT"/.heal.* 2>/dev/null
+}
+
+snapshot_configs() {
+	backup_lock
+	_snapshot_configs_body "$@"
+	_rc=$?
+	backup_unlock
+	return $_rc
+}
+
+_snapshot_configs_body() {
+	# snapshot_configs [reason] [auto]
+	_reason="${1:-manual}"
+	_mode="${2:-force}"
+
+	[ "$(cfg_get ENABLE_AUTO_BACKUP 1)" = "1" ] || { [ "$_mode" = "auto" ] && return 0; }
+
+	mkdir -p "$BACKUP_ROOT" "$STATE_DIR" 2>/dev/null || return 1
+
+	_hash=$(config_fingerprint)
+
+	if [ "$_mode" = "auto" ]; then
+		_last="$STATE_DIR/last_backup_hash"
+		[ -f "$_last" ] && [ "$(cat "$_last" 2>/dev/null)" = "$_hash" ] && return 0
+
+		_min=$(cfg_get BACKUP_MIN_INTERVAL 300)
+		_now=$(date +%s 2>/dev/null)
+		_prev=$(cat "$STATE_DIR/last_backup_time" 2>/dev/null)
+		if [ -n "$_now" ] && [ -n "$_prev" ] && [ "$((_now - _prev))" -lt "$_min" ] 2>/dev/null; then
+			return 0
+		fi
+	fi
+
+	_stamp=$(date +%Y%m%d-%H%M%S 2>/dev/null)
+	[ -z "$_stamp" ] && _stamp=$(date +%s 2>/dev/null)
+	[ -z "$_stamp" ] && return 1
+
+	_base="snap-$_stamp"
+	_n=1
+	while [ -e "$BACKUP_ROOT/$_base.tar.gz" ] || [ -d "$BACKUP_ROOT/$_base" ]; do
+		_base="snap-$_stamp-$_n"
+		_n=$((_n + 1))
+	done
+
+	clean_backup_leftovers
+	_stage="$BACKUP_ROOT/.stage.$$"
+	rm -rf "$_stage"
+	mkdir -p "$_stage" || return 1
+
+	for _f in $SAFE_LIST; do
+		[ -f "$PERSISTENT_DIR/$_f" ] && cp -f "$PERSISTENT_DIR/$_f" "$_stage/" 2>/dev/null
+	done
+	[ -d "$PERSISTENT_DIR/scripts" ] && cp -a "$PERSISTENT_DIR/scripts" "$_stage/" 2>/dev/null
+	[ -d "$PERSISTENT_DIR/crontabs" ] && cp -a "$PERSISTENT_DIR/crontabs" "$_stage/" 2>/dev/null
+	if [ -f "$PERSISTENT_DIR/.webui_config/custom.css" ]; then
+		mkdir -p "$_stage/.webui_config" 2>/dev/null
+		cp -f "$PERSISTENT_DIR/.webui_config/custom.css" "$_stage/.webui_config/" 2>/dev/null
+	fi
+	[ -f "$MODDIR/module.prop" ] && cp -f "$MODDIR/module.prop" "$_stage/" 2>/dev/null
+
+	_comp=$(compressor)
+	_out=""
+	if [ "$_comp" = "busybox" ]; then
+		( cd "$_stage" && busybox tar -czf "$BACKUP_ROOT/$_base.tar.gz" . ) >/dev/null 2>&1 &&
+			_out="$BACKUP_ROOT/$_base.tar.gz"
+	elif [ "$_comp" = "tar" ]; then
+		( cd "$_stage" && tar -czf "$BACKUP_ROOT/$_base.tar.gz" . ) >/dev/null 2>&1 &&
+			_out="$BACKUP_ROOT/$_base.tar.gz"
+	fi
+
+	if [ -z "$_out" ]; then
+		# no compressor available: keep an uncompressed directory snapshot
+		rm -rf "$BACKUP_ROOT/$_base"
+		mv "$_stage" "$BACKUP_ROOT/$_base" 2>/dev/null || { rm -rf "$_stage"; return 1; }
+		_out="$BACKUP_ROOT/$_base"
+	fi
+	rm -rf "$_stage"
+
+	printf 'reason=%s\nhash=%s\ntime=%s\nformat=%s\nversion=%s\n' \
+		"$_reason" "$_hash" "$(date 2>/dev/null)" \
+		"$([ -d "$_out" ] && echo dir || echo tar.gz)" \
+		"$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null)" > "$BACKUP_ROOT/$_base.meta"
+
+	echo "$_hash" > "$STATE_DIR/last_backup_hash"
+	[ -n "$(date +%s 2>/dev/null)" ] && date +%s > "$STATE_DIR/last_backup_time"
+
+	module_prop_keep_sync
+	prune_backups
+
+	echo "$_out"
+	return 0
+}
+
+list_backups() {
+	[ -d "$BACKUP_ROOT" ] || { echo "[*] no snapshots yet"; return 0; }
+	_latest=$(latest_backup)
+	_any=0
+	for _b in $(snapshot_bases); do
+		_any=1
+		_p=$(snapshot_path "$_b")
+		_tag=""
+		[ "$_b" = "$_latest" ] && _tag=" (latest)"
+		_reason=$(sed -n 's/^reason=//p' "$BACKUP_ROOT/$_b.meta" 2>/dev/null)
+		_time=$(sed -n 's/^time=//p' "$BACKUP_ROOT/$_b.meta" 2>/dev/null)
+		printf '%s\t%s\t%s\t%s%s\n' "$_b" "$(du -sh "$_p" 2>/dev/null | cut -f1)" "${_reason:-?}" "${_time:-?}" "$_tag"
+	done
+	[ "$_any" = "0" ] && echo "[*] no snapshots yet"
+	echo "[*] keep: $(cfg_get KEEP_BACKUPS 12) | max age: $(cfg_get BACKUP_MAX_AGE_DAYS 7)d | max size: $(cfg_get BACKUP_MAX_MB 20)MB | used: $(du -sh "$BACKUP_ROOT" 2>/dev/null | cut -f1)"
+}
+
+_json_str() {
+	# JSON string safety without jq: drop control chars, then escape \ and "
+	# (a reason is user text: --backup 'why "not" \ again')
+	printf '%s' "$1" | tr -d '\r\n\t' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+list_backups_json() {
+	_first=1
+	printf '['
+	for _b in $(snapshot_bases); do
+		_p=$(snapshot_path "$_b")
+		_reason=$(_json_str "$(sed -n 's/^reason=//p' "$BACKUP_ROOT/$_b.meta" 2>/dev/null)")
+		_time=$(_json_str "$(sed -n 's/^time=//p' "$BACKUP_ROOT/$_b.meta" 2>/dev/null)")
+		_size=$(_json_str "$(du -sh "$_p" 2>/dev/null | cut -f1)")
+		_kind=tar.gz
+		[ -d "$_p" ] && _kind=dir
+		[ "$_first" = "1" ] || printf ','
+		_first=0
+		printf '{"name":"%s","kind":"%s","reason":"%s","time":"%s","size":"%s"}' \
+			"$_b" "$_kind" "$_reason" "$_time" "$_size"
+	done
+	printf ']\n'
+}
+
+backup_status_json() {
+	_count=$(snapshot_bases | wc -l | tr -d ' ')
+	_used=$(_json_str "$(du -sh "$BACKUP_ROOT" 2>/dev/null | cut -f1)")
+	_latest=$(latest_backup)
+	_lreason=""
+	[ -n "$_latest" ] && _lreason=$(_json_str "$(sed -n 's/^reason=//p' "$BACKUP_ROOT/$_latest.meta" 2>/dev/null)")
+	_keepstate=missing
+	module_prop_intact "$MODULE_PROP_KEEP" && _keepstate=intact
+	printf '{"count":%s,"used":"%s","keep":%s,"max_age":%s,"max_mb":%s,"auto":%s,"interval":%s,"min_interval":%s,"boot_stage":"%s","prop_keep":"%s","latest":"%s","latest_reason":"%s","root":"%s"}\n' \
+		"${_count:-0}" "${_used:-0}" "$(cfg_get KEEP_BACKUPS 12)" "$(cfg_get BACKUP_MAX_AGE_DAYS 7)" \
+		"$(cfg_get BACKUP_MAX_MB 20)" "$(cfg_get ENABLE_AUTO_BACKUP 1)" "$(cfg_get AUTO_BACKUP_INTERVAL 1800)" \
+		"$(cfg_get BACKUP_MIN_INTERVAL 300)" "$(boot_stage)" "$_keepstate" \
+		"${_latest:-}" "$_lreason" "$BACKUP_ROOT"
+}
+
+extract_snapshot() {
+	# extract_snapshot <path> <dir>
+	_src="$1"
+	_dst="$2"
+	mkdir -p "$_dst" || return 1
+	case "$_src" in
+		*.tar.gz)
+			if command -v busybox >/dev/null 2>&1; then
+				busybox tar -xzf "$_src" -C "$_dst" >/dev/null 2>&1 || return 1
+			else
+				tar -xzf "$_src" -C "$_dst" >/dev/null 2>&1 || return 1
+			fi
+			;;
+		*)
+			cp -a "$_src"/. "$_dst"/ 2>/dev/null || return 1
+			;;
+	esac
+	return 0
+}
+
+restore_backup() {
+	backup_lock
+	_restore_body "$@"
+	_rc=$?
+	backup_unlock
+	return $_rc
+}
+
+_restore_body() {
+	# restore_backup <base|latest>
+	_want="${1:-latest}"
+	if [ "$_want" = "latest" ]; then
+		_base=$(latest_backup)
+	else
+		case "$_want" in
+			*..*|/*) echo "[x] invalid snapshot name"; return 1 ;;
+		esac
+		_base="$_want"
+	fi
+	[ -n "$_base" ] || { echo "[x] no snapshot found"; return 1; }
+
+	_path=$(snapshot_path "$_base")
+	[ -n "$_path" ] || { echo "[x] snapshot not found: $_base"; return 1; }
+
+	# safety net: a restore overwrites the config dir, so capture what is about
+	# to be replaced. The lock is already held, so this does not deadlock.
+	clean_backup_leftovers
+	snapshot_configs "pre-restore:$_base" force >/dev/null 2>&1
+	echo "[*] pre-restore snapshot taken"
+
+	_tmp="$BACKUP_ROOT/.restore.$$"
+	rm -rf "$_tmp"
+	extract_snapshot "$_path" "$_tmp" || { rm -rf "$_tmp"; echo "[x] cannot read $_base"; return 1; }
+
+	echo "[*] restoring from $_base"
+	for _f in $SAFE_LIST; do
+		[ -f "$_tmp/$_f" ] && { cp -f "$_tmp/$_f" "$PERSISTENT_DIR/$_f" 2>/dev/null && echo "[+] $_f"; }
+	done
+	[ -d "$_tmp/scripts" ] && { mkdir -p "$PERSISTENT_DIR/scripts"; cp -a "$_tmp/scripts/." "$PERSISTENT_DIR/scripts/" 2>/dev/null && echo "[+] scripts/"; }
+	[ -d "$_tmp/crontabs" ] && { mkdir -p "$PERSISTENT_DIR/crontabs"; cp -a "$_tmp/crontabs/." "$PERSISTENT_DIR/crontabs/" 2>/dev/null && echo "[+] crontabs/"; }
+	[ -f "$_tmp/.webui_config/custom.css" ] && {
+		mkdir -p "$PERSISTENT_DIR/.webui_config"
+		cp -f "$_tmp/.webui_config/custom.css" "$PERSISTENT_DIR/.webui_config/" && echo "[+] .webui_config/custom.css"
+	}
+	rm -rf "$_tmp"
+	echo "[+] restore done - run 'nesusfsm --reload' to apply"
+}
+
+# crash recovery: a tracked file that vanished or got truncated comes back
+self_heal_configs() {
+	backup_lock
+	_self_heal_body "$@"
+	_rc=$?
+	backup_unlock
+	return $_rc
+}
+
+_self_heal_body() {
+	# module.prop first: without it the module reports garbage in the manager
+	heal_module_prop
+
+	_base=$(latest_backup)
+	[ -n "$_base" ] || { echo "[*] no snapshot to heal from"; return 0; }
+
+	_path=$(snapshot_path "$_base")
+	_tmp="$BACKUP_ROOT/.heal.$$"
+	rm -rf "$_tmp"
+	extract_snapshot "$_path" "$_tmp" || { rm -rf "$_tmp"; echo "[!] cannot read $_base"; return 1; }
+
+	_restored=""
+	for _f in $SAFE_LIST; do
+		[ -s "$_tmp/$_f" ] || continue
+		[ -s "$PERSISTENT_DIR/$_f" ] && continue
+		cp -f "$_tmp/$_f" "$PERSISTENT_DIR/$_f" 2>/dev/null && _restored="$_restored $_f"
+	done
+
+	if [ -d "$_tmp/scripts" ]; then
+		mkdir -p "$PERSISTENT_DIR/scripts"
+		for _s in "$_tmp/scripts"/*; do
+			[ -f "$_s" ] || continue
+			_n=$(basename "$_s")
+			[ -s "$PERSISTENT_DIR/scripts/$_n" ] || {
+				cp -f "$_s" "$PERSISTENT_DIR/scripts/$_n" 2>/dev/null && _restored="$_restored scripts/$_n"
+			}
+		done
+	fi
+
+	rm -rf "$_tmp"
+
+	if [ -n "$_restored" ]; then
+		echo "[+] self-heal restored:$_restored"
+		echo "[$(date 2>/dev/null)] self-heal restored:$_restored" >> "$PERSISTENT_DIR/backup.log" 2>/dev/null
+	else
+		echo "[*] self-heal: nothing to restore"
+	fi
+}
+
+# EOF

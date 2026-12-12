@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="system_default">系统默认</string>
+    <string name="reboot_dialog_title">重启设备</string>
+    <string name="reboot_dialog_message">您的设备现在将重启。 请确保您先保存了任何重要内容。</string>
+    <string name="status_active">运行中 — 隐藏由内核强制执行</string>
+    <string name="status_unsupported_version">不支持的 ksu_susfs 版本</string>
+    <string name="status_binary_missing">找不到 ksu_susfs 文件</string>
+    <string name="status_unknown">未知</string>
+    <string name="status_feature_count">已启用 %s 项功能</string>
+    <!-- Summary -->
+    <string name="summary_title">配置摘要</string>
+    <string name="summary_hint">点击图块可跳转到 SuSFS 页面编辑</string>
+    <string name="summary_enabled_scripts">已启用的脚本</string>
+    <!-- Features dialog -->
+    <string name="features_title">启用的功能</string>
+    <string name="features_version">内核版本</string>
+    <string name="features_none">未报告任何功能。</string>
+    <!-- Global -->
+    <string name="global_dev_opt">开发者选项已启用</string>
+    <string name="global_dev_opt_true">开发者选项已启用</string>
+    <string name="global_reboot_now">重启以生效</string>
+    <string name="global_rebooting">正在重启…</string>
+    <string name="global_saved">文件已保存到 %s</string>
+    <string name="global_save_fail">保存文件失败</string>
+    <string name="global_file_too_large">大文件不支持文件编辑</string>
+    <string name="global_file_name_empty">文件名不能为空</string>
+    <string name="global_show_all">再显示 %d 项</string>
+    <string name="global_close">关闭</string>
+    <string name="global_cancel">取消</string>
+    <string name="global_confirm">确认</string>
+    <string name="global_action">操作</string>
+    <string name="global_unsupported">不支持</string>
+    <!-- Control Panel -->
+    <string name="control_panel_title">控制面板</string>
+    <string name="control_panel_language">语言</string>
+    <string name="control_panel_bad_translation">翻译错误</string>
+    <!-- SuSFS config boxes -->
+    <string name="susfs_sus_paths_title">Sus 路径</string>
+    <string name="susfs_sus_paths_desc">通过 add_sus_path 隐藏只读/静态路径。仅对 uid ≥ 10000 且已卸载（umounted）的进程有效。</string>
+    <string name="susfs_sus_paths_loop_title">Sus 路径（Loop）</string>
+    <string name="susfs_sus_paths_loop_desc">通过 add_sus_path_loop 隐藏频繁修改/重建的路径，每次 zygote 派生进程时重新标记。</string>
+    <string name="susfs_sus_maps_desc">通过 add_sus_map 从 /proc/self/maps 等相关接口中隐藏被 mmap 的库文件。</string>
+    <string name="susfs_open_redirect_title">路径重定向</string>
+    <string name="susfs_open_redirect_desc">按指定的 uid 方案，把被打开的目标路径重定向到自定义路径。</string>
+    <string name="susfs_uname_title">Uname 伪装</string>
+    <string name="susfs_uname_desc">对所有进程伪装内核 release 与 version。</string>
+    <string name="susfs_cmdline_desc">用准备好的文件内容伪装 /proc/cmdline 或 /proc/bootconfig。</string>
+    <!-- Config box actions -->
+    <string name="box_edit">编辑</string>
+    <string name="box_apply">应用</string>
+    <string name="box_stage">阶段</string>
+    <string name="box_custom_file">加载自定义文件</string>
+    <string name="box_entry_count">%d 条目</string>
+    <string name="toggles_description">通过 hide_sus_mnts_for_non_su_procs、enable_log 和 enable_avc_log_spoofing 应用的内核开关。</string>
+    <string name="toggle_hide_mnts">隐藏挂载</string>
+    <string name="toggle_hide_mnts_desc">在 post-fs-data 或 boot-completed 阶段应用，此时用户进程的挂载已就绪。</string>
+    <string name="toggle_enable_log">启用 SuSFS 日志</string>
+    <string name="toggle_avc_spoof_desc">在 AVC 日志枚举中隐藏 su 域。</string>
+    <string name="toggles_apply">应用</string>
+    <!-- UserHub -->
+    <string name="userhub_empty">尚无脚本。 点击 + 创建一个，或者导入 .sh 文件。</string>
+    <string name="userhub_stage_bootcompleted">启动完成</string>
+    <string name="userhub_cron_label">日程安排</string>
+    <string name="userhub_cron_off">不定时</string>
+    <string name="userhub_cron_every_minutes">每 X 分钟</string>
+    <string name="userhub_cron_every_hours">每 X 小时</string>
+    <string name="userhub_cron_daily">每日于</string>
+    <string name="userhub_run">运行</string>
+    <string name="userhub_delete">删除</string>
+    <string name="userhub_new_script">新建脚本</string>
+    <string name="userhub_script_name">脚本名称</string>
+    <string name="userhub_already_exists">%s 已存在</string>
+    <string name="userhub_confirm_delete">删除 %s？ 此操作无法撤消。</string>
+    <string name="userhub_deleted">%s 已删除</string>
+    <string name="userhub_imported">已导入%s</string>
+    <string name="userhub_by_author">由 %s</string>
+    <string name="userhub_sort_title">对脚本排序</string>
+    <string name="userhub_sort_name_asc">名称 (A 到 Z)</string>
+    <string name="userhub_sort_name_desc">名称 (Z 到 A)</string>
+    <string name="userhub_sort_enabled_first">已启用的排前面</string>
+    <string name="userhub_sort_modified_desc">最近修改</string>
+    <string name="userhub_sort_modified_asc">最早修改</string>
+    <string name="userhub_search_placeholder">搜索脚本…</string>
+    <string name="userhub_search_empty">没有匹配您搜索的脚本</string>
+    <string name="userhub_edit_tags">编辑标签</string>
+    <string name="more_usage">用法</string>
+    <string name="more_hiding">隐藏</string>
+    <string name="more_faq">常见问题</string>
+    <string name="more_backup">备份与恢复</string>
+    <string name="more_support">支持</string>
+    <string name="more_support_view_webui_log">查看 WebUI 日志</string>
+    <!-- Donate -->
+    <string name="credits_susfs">SuSFS，作者 simonpunk</string>
+    <string name="credits_bindhosts">WebUI 基于 bindhosts 构建</string>
+    <!-- About -->
+    <string name="about_title">关于</string>
+    <string name="about_open">关于 NeSuSFSM</string>
+    <string name="about_author">作者</string>
+    <string name="about_license">许可协议</string>
+    <!-- Footer -->
+    <string name="footer_home">首页</string>
+    <string name="footer_more">更多</string>
+    <!-- Backup and Restore -->
+    <string name="backup_restore_backup_and_restore">备份与恢复配置</string>
+    <string name="backup_restore_export">导出</string>
+    <string name="backup_restore_restore">恢复</string>
+    <string name="backup_restore_exported">配置保存到 %s</string>
+    <string name="backup_restore_export_fail">导出配置失败</string>
+    <string name="backup_restore_nothing_to_export">还没有要导出的内容</string>
+    <string name="backup_restore_restored">配置恢复成功</string>
+    <string name="backup_restore_restore_fail">恢复配置失败</string>
+
+    <!-- Backup page + previously missing strings -->
+    <string name="toggles_title">内核开关</string>
+    <string name="footer_backup">备份</string>
+    <string name="backup_page_title">快照与恢复</string>
+    <string name="backup_page_hint">配置文件会自动快照到配置目录之外的文件夹，崩溃或数据目录被清空后可以回滚。</string>
+    <string name="backup_stat_count">快照数</string>
+    <string name="backup_stat_used">占用</string>
+    <string name="backup_stat_retention">保留策略</string>
+    <string name="backup_stat_auto">自动备份</string>
+    <string name="backup_stat_boot">启动阶段</string>
+    <string name="backup_stat_prop">模块信息副本</string>
+    <string name="backup_on">开启</string>
+    <string name="backup_off">关闭</string>
+    <string name="backup_boot_early">早期启动（禁止写入）</string>
+    <string name="backup_boot_late">已就绪</string>
+    <string name="backup_prop_ok">完好</string>
+    <string name="backup_prop_missing">缺失</string>
+    <string name="backup_now">立即备份</string>
+    <string name="backup_heal">自愈恢复</string>
+    <string name="backup_refresh">刷新</string>
+    <string name="backup_list_title">快照列表</string>
+    <string name="backup_restore">恢复</string>
+    <string name="backup_restore_confirm">用 %s 覆盖当前配置？</string>
+    <string name="backup_empty">暂无快照。</string>
+    <string name="backup_latest">最新</string>
+    <string name="backup_done">已生成快照</string>
+    <string name="backup_healed">已恢复缺失的文件</string>
+    <string name="backup_nothing_to_heal">没有需要恢复的内容</string>
+    <string name="backup_restored">配置已恢复</string>
+    <string name="status_title">SuSFS 状态</string>
+    <string name="status_kernel_version">SuSFS %s</string>
+    <string name="features_variant">变体</string>
+    <string name="global_reboot">重启</string>
+    <string name="susfs_sus_maps_title">Sus Maps</string>
+    <string name="susfs_kstat_paths_title">Sus Kstat</string>
+    <string name="susfs_kstat_paths_desc">为被 bind mount 的路径伪造文件 stat 信息：早期暂存，挂载完成后提交。</string>
+    <string name="susfs_cmdline_title">Cmdline / Bootconfig</string>
+    <string name="toggle_enable_log_desc">开启 susfs 自带的内核日志。</string>
+    <string name="toggle_avc_spoof">伪装 AVC 'su' 上下文</string>
+    <string name="userhub_stage_postfs">post-fs-data</string>
+    <string name="userhub_last_run">上次运行：%s（退出码 %s）</string>
+    <string name="userhub_view_log">查看运行日志</string>
+    <string name="userhub_no_cron_log">还没有定时运行记录。</string>
+    <string name="userhub_cron_minutes_placeholder">例如 15</string>
+    <string name="userhub_cron_hours_placeholder">例如 6</string>
+    <string name="userhub_import_script">导入脚本</string>
+    <string name="userhub_invalid_name">脚本名无效</string>
+    <string name="userhub_log_title">运行日志</string>
+    <string name="editor_unsaved_title">未保存的修改</string>
+    <string name="editor_unsaved_message">有未保存的修改，关闭前要保存吗？</string>
+    <string name="editor_discard">放弃</string>
+    <string name="more_documents">文档</string>
+    <string name="credits_title">致谢</string>
+    <string name="footer_susfs">SuSFS</string>
+    <string name="footer_userhub">UserHub</string>
+</resources>

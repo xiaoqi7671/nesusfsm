@@ -1,0 +1,25 @@
+NeSuSFSM
+NewSuSFSManager
+
+This project is a derivative work of ReSuSFS.
+
+  Upstream : https://github.com/ahmed-alnassif/ReSuSFS
+  Author   : Ahmed Al-Nassif (@ahmed-alnassif)
+  License  : GPL-3.0-only
+  Base     : v26.10.23 (versionCode 22)
+
+Substantial changes from the upstream work:
+
+  - the SuSFS guard LKM download / insmod / per-boot loading path was deleted
+  - install no longer downloads or loads anything kernel-side
+  - module id, paths, CLI name and default script names were renamed to nesusfsm
+  - self-update metadata pointing at the upstream repository was removed
+  - the shared ksu_susfs binary is no longer deleted on uninstall
+  - a runtime "reload everything" entry point (--reload) was added
+  - background status writes were throttled and gated on boot settling
+  - a snapshot / restore / self-heal layer was added (new functionality)
+
+Original copyright notices and the full license text are retained in LICENSE.
+Any file in this tree that is unmodified remains the work of the original author.
+
+SuSFS itself: https://gitlab.com/simonpunk/susfs4ksu by simonpunk.
