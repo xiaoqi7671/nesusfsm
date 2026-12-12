@@ -9,6 +9,21 @@ they replaced the whole runtime, and both shipped without their bundled scripts.
 
 ### Added
 
+- **capabilities: the user decides, per script, what it may do**. Four groups —
+  `read` (always allowed, no switch), `kernel`, `config`, `files` — behind the
+  gear button in the UserHub, stored one line per script in
+  `.state/script_caps`, enforced by the host for `apply`/`set`/`add`/`remove`
+  rather than trusted from the UI. An author can say
+  `meta{ needs = "kernel,config" }`; that is a request, and if the user has not
+  allowed a group the script is refused before its first line runs, with an
+  error naming the group. Importing such a script asks once more, and the script
+  card shows what it is missing. The five shipped scripts declare
+  `needs = "kernel"` and nothing else
+- **Lua highlighting in the editor**, picked by extension: the shared editor
+  used the shell mode for everything, so a `.lua` script got shell keywords
+- `--script-caps <file>` and `--set-script-caps <file> <csv>`; `--scripts-json`
+  carries `caps` per script and `needs`/`backup`/`author`/`scratch` in `meta`
+
 - **`meta{}` editor in the UserHub**: the gear button on a script opens a form
   for name, author, description, tags and the private scratch policy, instead of
   hand-editing the block. Only the fields that changed are rewritten, through
@@ -28,6 +43,19 @@ they replaced the whole runtime, and both shipped without their bundled scripts.
   API version, including the renumbering table
 
 ### Security
+
+- **snapshots cover everything the module keeps**: configs, `meta/`, user
+  scripts, both scratch areas, crontabs, the WebUI stylesheet, `module.prop`.
+  Restoring puts them back, and the fingerprint that decides whether a snapshot
+  is worth taking now includes `scripts/` and `meta/` too. Two documented
+  exceptions: rename a data file to `*.nobak`, or declare `backup = "off"` in a
+  script's `meta{}` — the second one is shown in the review report, because an
+  unprotected script is a decision the user should see before approving it. The
+  approval list and the capability switches are deliberately *not* in a snapshot
+- **`remove()` no longer accepts `/dev`**: it is shared storage and temp that a
+  script has any business deleting, not device nodes. Dropping a root is a
+  breaking fix, and `describe` also grew two fields this round, so the core is
+  **1.2.0.0**
 
 - **`add()` could write outside the config dir**: the list name went straight
   into a path, so `add("../../..", ...)` created any `.txt` the module could
@@ -62,10 +90,6 @@ they replaced the whole runtime, and both shipped without their bundled scripts.
   "not found" and the status line always said "not confirmed"
 - a bare `-----` separator line in `customize.sh` was executed as a command on
   every install
-
-
-### Fixed
-
 - **bundled scripts were deleted at install time**: they lived in
   `module/configs/scripts/`, and `customize.sh` ends with `rm -rf $MODPATH/configs`
   — so on a real device the five scripts were gone before the first boot and
