@@ -8,7 +8,7 @@
 -- the kernel or the config dir is queued first and flushed only when the whole
 -- script finished cleanly. A script that dies half way changes nothing.
 
-local CORE_VERSION = "1.1.0.0"
+local CORE_VERSION = "1.2.0.0"
 local API_LEVEL = 1
 
 local MODDIR = os.getenv("NESUSFSM_MODDIR") or "/data/adb/modules/nesusfsm"
@@ -18,6 +18,20 @@ local SCRIPTS_DIR = DATA .. "/scripts"
 
 -- written to on every run, so a crashed script leaves a trail
 local BUDGET = { early = 10, boot = 60, cron = 120, manual = 120 }
+
+-- what this run is allowed to do, decided by the user per script and handed
+-- over by the shell. the script declares what it *needs* in meta{ needs=... };
+-- this table is what it *got*. a call outside it is an error, never a silent
+-- no-op, because a script that quietly does less than it says is worse than
+-- one that fails.
+local CAPS = {}
+for c in (os.getenv("NESUSFSM_CAPS") or "read"):gmatch("[%w]+") do CAPS[c] = true end
+
+local function need_cap(cap, what)
+	if CAPS[cap] then return end
+	error(string.format("%s is not allowed for this script (capability '%s'), " ..
+		"allow it in UserHub -> the gear button on the script", what, cap), 3)
+end
 local MEMORY_MB = 24
 local READ_MAX = 4 * 1024 * 1024
 
@@ -170,9 +184,10 @@ if describe then
 	local function je(x) return (tostring(x):gsub('[\\"]', '\\%0'):gsub("[\r\n\t]", " ")) end
 	local id = (script_path:gsub(".*/", "")):gsub("%.lua$", "")
 	io.write(string.format(
-		'{"ok":true,"id":"%s","name":"%s","author":"%s","desc":"%s","stage":"%s","core":"%s","tags":"%s","scratch":"%s"}\n',
+		'{"ok":true,"id":"%s","name":"%s","author":"%s","desc":"%s","stage":"%s","core":"%s","tags":"%s","scratch":"%s","needs":"%s","backup":"%s"}\n',
 		je(id), je(field("name")), je(field("author")), je(field("desc")), je(field("stage")),
-		je(field("core")), je(field("tags")), je(field("scratch"))))
+		je(field("core")), je(field("tags")), je(field("scratch")),
+		je(field("needs")), je(field("backup"))))
 	os.exit(0)
 end
 
@@ -382,6 +397,7 @@ function api.get(key, default)
 end
 
 function api.set(key, value)
+	need_cap("config", "writing the config")
 	key = tostring(key):gsub("[^%w_]", "")
 	queue[#queue + 1] = { kind = "set", key = key, value = s(value) }
 	return true
@@ -411,12 +427,14 @@ end
 
 -- persistent list write (the script "adds" to a config list and it stays)
 function api.add(list, value)
+	need_cap("config", "writing the config")
 	if type(value) == "table" then return api.add_many(list, value) end
 	queue[#queue + 1] = { kind = "add", file = list_name(list), values = { s(value) } }
 	return true
 end
 
 function api.add_many(list, values)
+	need_cap("config", "writing the config")
 	local name = list_name(list)
 	local v = {}
 	for i = 1, #values do v[i] = s(values[i]) end
@@ -426,6 +444,7 @@ end
 
 -- ---- kernel (never written to disk, only pushed to ksu_susfs) --------------
 function api.apply(cmd, ...)
+	need_cap("kernel", "calling ksu_susfs")
 	local a = { s(cmd) }
 	for i = 1, select("#", ...) do a[#a + 1] = s((select(i, ...))) end
 	queue_susfs(a)
@@ -515,9 +534,12 @@ end
 
 -- deletion is the only destructive primitive; it is refused outside the
 -- shared storage / temp roots no matter what the script asks for
-local REMOVE_ROOTS = { "/storage/", "/sdcard/", "/data/media/", "/data/local/tmp/", "/dev/" }
+-- /dev used to be in this list; a script has no business deleting device
+-- nodes, and a typo there costs the whole boot
+local REMOVE_ROOTS = { "/storage/", "/sdcard/", "/data/media/", "/data/local/tmp/" }
 
 function api.remove(path)
+	need_cap("files", "deleting files")
 	path = s(path)
 	if path:find("%.%.") then error("bad path: " .. path, 2) end
 	local ok = false

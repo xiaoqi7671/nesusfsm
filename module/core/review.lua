@@ -175,6 +175,10 @@ function M.scan(path)
 	local blocked = {}
 	local require_core = nil
 	local scratch = src:match("scratch%s*=%s*\"([%w_]+)\"") or "run"
+	-- what the author says it cannot work without, and whether it asked to be
+	-- left out of the snapshots; both are shown before anyone approves it
+	local needs = src:match("needs%s*=%s*\"([%w_,]-)\"") or ""
+	local backup = src:match("backup%s*=%s*\"([%w_]+)\"") or "on"
 	local nlines = 1
 	for _ in src:gmatch("\n") do nlines = nlines + 1 end
 
@@ -248,6 +252,8 @@ function M.scan(path)
 		lines = nlines,
 		require_core = require_core,
 		scratch = scratch,
+		needs = needs,
+		backup = backup,
 		findings = findings,
 		blocked = blocked,
 		risk = worst,
@@ -268,6 +274,10 @@ function M.to_text(r)
 	end
 	out[#out + 1] = string.format("风险   : %s", RISK_ZH[r.risk] or "?")
 	out[#out + 1] = string.format("私有草稿: %s", r.scratch == "persist" and "跨重启保留（脚本自己声明）" or "每轮清空")
+	out[#out + 1] = string.format("声明需要: %s", r.needs ~= "" and r.needs or "无（只读即可）")
+	if r.backup == "off" then
+		out[#out + 1] = "快照保护: 关闭（作者声明，这个脚本不进快照）"
+	end
 	out[#out + 1] = ""
 
 	if #r.findings == 0 then
@@ -307,6 +317,8 @@ function M.to_json(r)
 		out[#out + 1] = string.format(',"require_core":"%s"', esc(r.require_core))
 	end
 	out[#out + 1] = string.format(',"scratch":"%s"', esc(r.scratch or "run"))
+	out[#out + 1] = string.format(',"needs":"%s"', esc(r.needs or ""))
+	out[#out + 1] = string.format(',"backup":"%s"', esc(r.backup or "on"))
 	out[#out + 1] = ',"findings":['
 	for i, fd in ipairs(r.findings or {}) do
 		if i > 1 then out[#out + 1] = "," end

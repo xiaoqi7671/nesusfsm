@@ -27,7 +27,7 @@ versionCode=$(grep versionCode $MODDIR/module.prop | sed 's/versionCode=//g' )
 
 # machine-readable modes must emit nothing but JSON on stdout
 case "$1" in
-	--backups-json|--backup-status-json|--scripts-json|--review|--meta|--set-config|--set-script-meta) NO_BANNER=1 ;;
+	--backups-json|--backup-status-json|--scripts-json|--review|--meta|--set-config|--set-script-meta|--script-caps) NO_BANNER=1 ;;
 esac
 
 [ -z "$WEBUI_QUIET" ] && [ "${NO_BANNER:-0}" != "1" ] && banner
@@ -154,8 +154,22 @@ run_lua_script() {
 		echo "[x] lua runtime unavailable ($LUA_BIN, $(uname -m 2>/dev/null)) - scripts skipped"
 		return 1
 	fi
+
+	# the script's own declaration is checked before it starts: failing at the
+	# first call would run half of it, and the half that ran is the half the
+	# user did not want
+	_caps=$(caps_of "$_script")
+	_missing=$(caps_missing "$_caps" "$(needs_of "$_script")")
+	if [ -n "$_missing" ]; then
+		echo "[!] $(basename "$_script") declares it needs: $_missing"
+		echo "[!] that capability is switched off for this script"
+		echo "[!] allow it in UserHub -> the gear button on the script, or:"
+		echo "[!]   nesusfsm --set-script-caps '$_script' '$_caps,$_missing'"
+		return 4
+	fi
+
 	NESUSFSM_MODDIR="$MODDIR" NESUSFSM_DATA="$PERSISTENT_DIR" \
-		NESUSFSM_SUSFS_BIN="$SUSFS_BIN" \
+		NESUSFSM_SUSFS_BIN="$SUSFS_BIN" NESUSFSM_CAPS="$_caps" \
 		"$LUA_BIN" "$CORE_DIR/host.lua" "$_script" --stage "$_stage"
 }
 
@@ -607,8 +621,9 @@ scripts_json() {
 		[ -f "$CRON_SCRIPTS_FILE" ] && grep -qE "(^| )$_b$" "$CRON_SCRIPTS_FILE" && _in_cron=true
 		[ "$_first" = "1" ] || printf ','
 		_first=0
-		printf '{"path":"%s","file":"%s","scope":"%s","approved":%s,"postfs":%s,"boot":%s,"cron":%s,"mtime":%s,"meta":%s}' \
-			"$_f" "$_b" "$_scope" "$_appr" "$_in_postfs" "$_in_boot" "$_in_cron" "${_mt:-0}" "$_meta"
+		_caps=$(caps_of "$_f")
+		printf '{"path":"%s","file":"%s","scope":"%s","approved":%s,"postfs":%s,"boot":%s,"cron":%s,"mtime":%s,"caps":"%s","meta":%s}' \
+			"$_f" "$_b" "$_scope" "$_appr" "$_in_postfs" "$_in_boot" "$_in_cron" "${_mt:-0}" "$_caps" "$_meta"
 	done
 	printf ']\n'
 }
@@ -669,6 +684,12 @@ migrate_comments() {
 # puts it back into "needs approval" instead of silently running new code.
 TRUST_FILE="$STATE_DIR/script_trust"
 
+# per-script capabilities, separate from the approval on purpose: editing the
+# code invalidates the approval, it does not re-open a capability the user
+# turned off, and a reversal of one must not touch the other
+CAPS_FILE="$STATE_DIR/script_caps"
+CAPS_DEFAULT="read,kernel"
+
 trust_key() {
 	# one line per approval: "<md5> <absolute path>"
 	_h=$(_hash_one "$1")
@@ -699,6 +720,77 @@ revoke_script() {
 	grep -vF "$(echo "$_path")" "$TRUST_FILE" > "$_tmp" 2>/dev/null || : > "$_tmp"
 	mv -f "$_tmp" "$TRUST_FILE"
 	echo "[+] approval withdrawn: $(basename "$_path")"
+}
+
+# --- script capabilities ---------------------------------------------------
+# four groups: read (always), kernel, config, files. a script declares what it
+# cannot work without in meta{ needs = "kernel,config" }; the user grants or
+# revokes each group per script. needs is a request, never a grant.
+
+caps_of() {
+	_b=$(basename "$1")
+	_line=$(grep -m1 -F "$_b " "$CAPS_FILE" 2>/dev/null)
+	if [ -n "$_line" ]; then
+		echo "${_line#* }"
+	else
+		echo "$CAPS_DEFAULT"
+	fi
+}
+
+needs_of() {
+	_d=$("$LUA_BIN" "$CORE_DIR/host.lua" --describe "$1" 2>/dev/null)
+	echo "$_d" | sed -n 's/.*"needs":"\([^"]*\)".*/\1/p'
+}
+
+caps_has() {
+	case ",$1," in *",$2,"*) return 0 ;; esac
+	return 1
+}
+
+caps_missing() {
+	# caps_missing <have> <needs> -> the needs that are not in have
+	_out=""
+	_old_ifs=$IFS; IFS=,
+	for _n in $2; do
+		[ -n "$_n" ] || continue
+		caps_has "$1" "$_n" || _out="${_out:+$_out,}$_n"
+	done
+	IFS=$_old_ifs
+	echo "$_out"
+}
+
+set_script_caps() {
+	_file="$1"; _caps="$2"
+	case "$_file" in
+		"$USER_LUA_DIR"/*.lua|"$MODDIR/scripts"/*.lua) : ;;
+		*) echo "[x] not a script of this module: $_file"; return 1 ;;
+	esac
+	[ -f "$_file" ] || { echo "[x] script not found: $_file"; return 1; }
+
+	# normalise: read is not a switch, it is what the sandbox always allows
+	_keep="read"
+	_old_ifs=$IFS; IFS=,
+	for _c in $_caps; do
+		case "$_c" in
+			kernel|config|files) _keep="$_keep,$_c" ;;
+			read) : ;;
+			*) echo "[x] unknown capability: $_c"; IFS=$_old_ifs; return 1 ;;
+		esac
+	done
+	IFS=$_old_ifs
+
+	mkdir -p "$STATE_DIR" 2>/dev/null
+	_b=$(basename "$_file")
+	_tmp="$CAPS_FILE.tmp.$$"
+	{ grep -vF "$_b " "$CAPS_FILE" 2>/dev/null; echo "$_b $_keep"; } > "$_tmp" &&
+		mv -f "$_tmp" "$CAPS_FILE" || { rm -f "$_tmp"; return 1; }
+
+	_missing=$(caps_missing "$_keep" "$(needs_of "$_file")")
+	if [ -n "$_missing" ]; then
+		echo "[!] $(basename "$_file") still needs: $_missing"
+	else
+		echo "[+] capabilities of $_b: $_keep"
+	fi
 }
 
 # the WebUI edits name/author/desc/tags/scratch here instead of running sed on
@@ -932,6 +1024,8 @@ show_help () {
 	printf " --apply-cmdline-bootconfig [file] \tset_cmdline_or_bootconfig from file\n"
 	printf " --apply-toggles <early|late> [file] \tapply hide_sus_mnts/enable_log/avc_log_spoofing from config\n"
 	printf " --run-script <file.lua> \t\trun a user script from UserHub\n"
+	printf " --script-caps <file.lua> \t\tprint the capabilities allowed for a script\n"
+	printf " --set-script-caps <file.lua> <csv> \tallow read,kernel,config,files for a script\n"
 	printf " --review <file.lua> [--json] \t\tlist what a script is allowed to do, no execution\n"
 	printf " --approve <file.lua> \t\t\tapprove this exact content (bound to its md5)\n"
 	printf " --revoke <file.lua> \t\t\twithdraw an approval\n"
@@ -986,6 +1080,8 @@ case "$1" in
 	--meta) shift; show_meta "$1"; exit ;;
 	--set-config) shift; set_config "$1" "$2"; exit ;;
 	--set-script-meta) shift; set_script_meta "$1" "$2" "$3"; exit ;;
+	--script-caps) shift; caps_of "$1"; echo ;;
+	--set-script-caps) shift; set_script_caps "$1" "$2"; exit ;;
 	--scripts-json) NO_BANNER=1; scripts_json; exit ;;
 	--review) shift; review_script "$1" "$2"; exit ;;
 	--approve) shift; approve_script "$1"; exit ;;
