@@ -213,3 +213,43 @@
     color: var(--md-sys-color-primary);
     cursor: pointer;
 }
+/* The backup card: same shape and spacing as the boxes above it, 14px buttons to
+   sit inside a 16px card without fighting it */
+.backup-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.backup-card h2 {
+    margin: 0;
+}
+
+.backup-card-hint {
+    margin: 0;
+    font-size: 0.85em;
+    opacity: 0.72;
+    min-height: 1.2em;
+}
+
+.backup-card-row {
+    display: flex;
+    gap: 10px;
+}
+
+.backup-card-row md-filled-tonal-button {
+    flex: 1;
+    --md-filled-tonal-button-container-shape: 14px;
+    --md-filled-tonal-button-container-height: 48px;
+    --md-filled-tonal-button-label-text-font: inherit;
+    --md-filled-tonal-button-label-text-size: 0.88em;
+    --md-filled-tonal-button-icon-size: 18px;
+    border: 1px solid var(--md-sys-color-outline-variant);
+    border-radius: 14px;
+    padding: 12px;
+    box-sizing: border-box;
+}
+
+.backup-card-row md-filled-tonal-button md-icon {
+    margin: 0 !important;
+}

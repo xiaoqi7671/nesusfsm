@@ -217,4 +217,8 @@
     <string name="caps_review_risk">风险 %s</string>
     <string name="userhub_caps_stale">权限待确认</string>
     <string name="userhub_shipped_saved">已保存。这是自带脚本，升级时不会被覆盖；想还原成原版跑 <code>nesusfsm --seed-runtime --force</code>。</string>
+    <string name="backup_card_now">立即备份</string>
+    <string name="backup_card_open">全部快照</string>
+    <string name="backup_card_hint">改动前先拍一张</string>
+    <string name="backup_card_summary">%s 个快照 · 最新 %s</string>
 </resources>

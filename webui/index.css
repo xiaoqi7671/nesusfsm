@@ -553,6 +553,9 @@
 
     md-dialog {
         word-wrap: break-word;
+        /* material ships 28px here, the cards on these pages are 16px: a dialog
+           with a different corner radius reads as something bolted on */
+        border-radius: 16px;
     }
 
     md-dialog ul {

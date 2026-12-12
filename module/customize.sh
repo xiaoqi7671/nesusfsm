@@ -21,6 +21,7 @@ PERSISTENT_DIR=/data/adb/nesusfsm
 MODDIR_INSTALLED=/data/adb/modules/nesusfsm
 
 . "$MODPATH/utils.sh"
+. "$MODPATH/merge.sh"
 
 banner "$MODPATH"
 
@@ -207,37 +208,33 @@ merge_config_comments() {
 	_src_dir="$1"
 	_dst_dir="$2"
 	_files="$3"
-	_n=0
+	_rew=0
+	_kept=0
+	_bak="$PERSISTENT_DIR/.state/config_prev/$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null)"
 	for _file in $_files; do
 		_src="$_src_dir/$_file"
 		_dst="$_dst_dir/$_file"
 		[ -f "$_src" ] && [ -f "$_dst" ] || continue
 		cmp -s "$_src" "$_dst" && continue
+		# a list file is the user's data line by line: never rewrite it
+		if ! is_kv_file "$_dst"; then
+			_kept=$((_kept + 1))
+			continue
+		fi
 		_tmp="$_dst.merge.$$"
-		awk '
-			FNR == NR {
-				if (match($0, /^[A-Za-z_][A-Za-z0-9_]*=/)) {
-					k = substr($0, 1, RLENGTH - 1)
-					if (!(k in seen)) { seen[k] = 1; val[k] = substr($0, RLENGTH + 1) }
-				}
-				next
-			}
-			{
-				if (match($0, /^[A-Za-z_][A-Za-z0-9_]*=/)) {
-					k = substr($0, 1, RLENGTH - 1)
-					if (k in val) { print k "=" val[k]; used[k] = 1; next }
-				}
-				print
-			}
-			END {
-				for (k in val) if (!(k in used)) print k "=" val[k]
-			}
-		' "$_dst" "$_src" > "$_tmp" 2>/dev/null || { rm -f "$_tmp"; continue; }
-		[ -s "$_tmp" ] || { rm -f "$_tmp"; continue; }
+		merge_kv "$_src" "$_dst" > "$_tmp" 2>/dev/null || { rm -f "$_tmp"; _kept=$((_kept + 1)); continue; }
+		[ -s "$_tmp" ] || { rm -f "$_tmp"; _kept=$((_kept + 1)); continue; }
 		if cmp -s "$_tmp" "$_dst"; then rm -f "$_tmp"; continue; fi
-		mv -f "$_tmp" "$_dst" 2>/dev/null && _n=$((_n + 1))
+		# keep the file that worked before the rewrite, in case the merge is wrong
+		mkdir -p "$_bak" 2>/dev/null && cp -f "$_dst" "$_bak/$_file" 2>/dev/null
+		if mv -f "$_tmp" "$_dst" 2>/dev/null; then
+			_rew=$((_rew + 1))
+		else
+			rm -f "$_tmp"
+		fi
 	done
-	[ "$_n" -gt 0 ] && ui_print "    [*] rewrote $_n config file(s) with this version's wording, every value kept"
+	[ "$_rew" -gt 0 ] && ui_print "    [*] $_rew config file(s) reworded, every value kept (copy in .state/config_prev)"
+	[ "$_kept" -gt 0 ] && ui_print "    [*] $_kept list/edited file(s) left exactly as they are"
 	return 0
 }
 

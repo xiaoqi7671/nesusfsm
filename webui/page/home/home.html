@@ -26,6 +26,27 @@
         <p class="summary-hint" data-i18n="summary_hint"></p>
     </div>
 
+    <!-- Backup, one tap from home. The card that used to sit here is back, wired
+         to the snapshot system instead of the old ad-hoc tar export -->
+    <div class="box translucent backup-card" id="backup-card">
+        <h2 data-i18n="backup_restore_backup_and_restore"></h2>
+        <p class="backup-card-hint" id="home-backup-hint"></p>
+        <div class="backup-card-row">
+            <md-filled-tonal-button id="home-backup-btn">
+                <md-icon slot="icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="M260-160q-41 0-70.5-29.5T160-260v-440q0-41 29.5-70.5T260-800h320l220 220v320q0 41-29.5 70.5T700-160H260Zm0-60h440q4 0 7-3t3-7v-330L520-760H260q-4 0-7 3t-3 7v440q0 4 3 7t7 3Zm100-80h240v-60H360v60Zm0-320h160v-60H360v60Zm-100 340v-480 480Z"/></svg>
+                </md-icon>
+                <span data-i18n="backup_card_now"></span>
+            </md-filled-tonal-button>
+            <md-filled-tonal-button id="home-backup-open-btn">
+                <md-icon slot="icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960"><path d="M480-140q-70 0-132.5-26.5t-109-73Q192-286 165.5-348.5T139-481q0-71 26.5-133T239-723q47-46 109-72.5T480-822q71 0 133 26.5T722-723q46 47 72.5 109T821-481q0 70-26.5 132.5t-72.5 109q-46 46.5-109 73T480-140Zm0-60q117 0 198.5-81.5T760-480q0-117-81.5-198.5T480-760q-117 0-198.5 81.5T200-480q0 117 81.5 198.5T480-200Zm0-120q-66 0-113-47t-47-113q0-66 47-113t113-47q66 0 113 47t47 113q0 66-47 113t-113 47Z"/></svg>
+                </md-icon>
+                <span data-i18n="backup_card_open"></span>
+            </md-filled-tonal-button>
+        </div>
+    </div>
+
     <!-- Safe inset -->
     <div class="placeholder"></div>
 </div>

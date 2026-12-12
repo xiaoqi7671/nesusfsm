@@ -146,6 +146,48 @@ function setupStatusBox() {
     }
 }
 
+/**
+ * Refresh the backup card: count and newest snapshot, one exec.
+ * @returns {Promise<void>}
+ */
+async function refreshBackupCard() {
+    const hint = document.getElementById('home-backup-hint');
+    if (!hint) return;
+    const result = await exec(`sh ${moduleDirectory}/nesusfsm.sh --backup-status-json 2>/dev/null`);
+    if (result.errno !== 0) {
+        hint.textContent = getString('backup_card_hint');
+        return;
+    }
+    try {
+        const st = JSON.parse(result.stdout.trim());
+        hint.textContent = st.count
+            ? getString('backup_card_summary', String(st.count), st.latest || '?')
+            : getString('backup_empty');
+    } catch {
+        hint.textContent = getString('backup_card_hint');
+    }
+}
+
+/**
+ * Snapshot now, from the home card.
+ * @returns {Promise<void>}
+ */
+async function backupFromCard() {
+    // silent on purpose: this is a one-tap button, the terminal is for commands
+    // the user typed
+    await exec(`sh ${moduleDirectory}/nesusfsm.sh --backup "webui:home" 2>&1`);
+    await refreshBackupCard();
+}
+
+/**
+ * Jump to the backup page: the card is a shortcut, the page owns the detail.
+ * @returns {void}
+ */
+function openBackupPage() {
+    const item = document.querySelector('.bottom-bar-item[page="backup"]');
+    if (item) item.click();
+}
+
 export function mount() {
     setupStatusBox();
 
@@ -153,12 +195,18 @@ export function mount() {
     const backupFab = document.getElementById('force-update-btn');
     actionBtn.onclick = () => runNesusfsm('--reload');
     if (backupFab) backupFab.onclick = () => runNesusfsm('--backup', 'webui:fab');
+
+    const cardBackup = document.getElementById('home-backup-btn');
+    if (cardBackup) cardBackup.onclick = backupFromCard;
+    const cardOpen = document.getElementById('home-backup-open-btn');
+    if (cardOpen) cardOpen.onclick = openBackupPage;
 }
 
 export function onShow() {
     updateUIVisibility();
     updateStatus();
     updateSummary();
+    refreshBackupCard();
 }
 
 export function onHide() {

@@ -221,4 +221,8 @@
     <string name="caps_review_risk">risk %s</string>
     <string name="userhub_caps_stale">permissions to confirm</string>
     <string name="userhub_shipped_saved">Saved. This is a shipped script; your version is kept when the module updates. <code>nesusfsm --seed-runtime --force</code> puts the original back.</string>
+    <string name="backup_card_now">Back up now</string>
+    <string name="backup_card_open">All snapshots</string>
+    <string name="backup_card_hint">Tap to snapshot before a change</string>
+    <string name="backup_card_summary">%s snapshots · latest %s</string>
 </resources>

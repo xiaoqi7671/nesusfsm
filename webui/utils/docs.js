@@ -3,20 +3,10 @@ import { linkRedirect } from './util.js';
 import { getString, lang } from './language.js';
 import { registerManagedPanel } from './history.js';
 
-// Documentation is bundled at build time: no network request, no re-download,
-// works with the phone offline. English is the baseline, zh-CN the translation.
-import usageEn from '../docs/usage.md?raw';
-import usageZh from '../docs/usage_zh-CN.md?raw';
-import hidingEn from '../docs/hiding.md?raw';
-import hidingZh from '../docs/hiding_zh-CN.md?raw';
-import backupEn from '../docs/backup.md?raw';
-import backupZh from '../docs/backup_zh-CN.md?raw';
-import faqEn from '../docs/faq.md?raw';
-import faqZh from '../docs/faq_zh-CN.md?raw';
-import scriptsEn from '../docs/scripts.md?raw';
-import scriptsZh from '../docs/scripts_zh-CN.md?raw';
-import localizeEn from '../docs/localize.md?raw';
-import localizeZh from '../docs/localize_zh-CN.md?raw';
+// Documentation is served from the module's own webroot: the markdown files sit
+// in public/docs and are copied as-is, so opening the docs menu costs nothing and
+// only the document that is actually opened is fetched. Inlining all of them into
+// the bundle made every page load parse twelve documents nobody had asked for.
 
 // marked is only needed once a document is actually opened: load it on demand
 // instead of shipping the parser in the first paint
@@ -27,14 +17,42 @@ async function getMarked() {
     return markedModule;
 }
 
-const DOCS = {
-    translate: { en: localizeEn, zh: localizeZh },
-    usage: { en: usageEn, zh: usageZh },
-    hiding: { en: hidingEn, zh: hidingZh },
-    scripts: { en: scriptsEn, zh: scriptsZh },
-    backup: { en: backupEn, zh: backupZh },
-    faq: { en: faqEn, zh: faqZh },
+const DOC_FILES = {
+    translate: 'localize',
+    usage: 'usage',
+    hiding: 'hiding',
+    scripts: 'scripts',
+    backup: 'backup',
+    faq: 'faq',
 };
+
+// one fetch per document per session; the language switch reloads the page, so
+// the cache never has to survive a locale change
+const docCache = new Map();
+
+/**
+ * Fetch one bundled document, by language, on first use.
+ * @param {string} type Document type key
+ * @returns {Promise<string>} Markdown source, or '' when it cannot be read
+ */
+async function getDocMarkdown(type) {
+    const base = DOC_FILES[type];
+    if (!base) return '';
+    const zh = docLanguage() === 'zh';
+    const name = zh ? `${base}_zh-CN.md` : `${base}.md`;
+    if (docCache.has(name)) return docCache.get(name);
+    try {
+        const res = await fetch(`./docs/${name}`, { cache: 'no-cache' });
+        if (!res.ok) throw new Error(String(res.status));
+        const text = await res.text();
+        docCache.set(name, text);
+        return text;
+    } catch (e) {
+        console.error('doc fetch failed:', name, e);
+        return '';
+    }
+}
+
 
 /**
  * Pick the document language: anything starting with 'zh' gets the Chinese
@@ -43,17 +61,6 @@ const DOCS = {
  */
 function docLanguage() {
     return String(lang || 'en').toLowerCase().startsWith('zh') ? 'zh' : 'en';
-}
-
-/**
- * Get the bundled markdown for a document type
- * @param {string} type Document type key
- * @returns {string} Markdown source, or an empty string when unknown
- */
-function getDocMarkdown(type) {
-    const entry = DOCS[type];
-    if (!entry) return '';
-    return docLanguage() === 'zh' ? entry.zh : entry.en;
 }
 
 /**
@@ -66,7 +73,7 @@ async function getDocuments(element, type) {
     const docsContent = document.getElementById(element);
     if (!docsContent) return;
 
-    const data = getDocMarkdown(type);
+    const data = await getDocMarkdown(type);
     if (!data) {
         docsContent.textContent = 'Documentation not available';
         return;

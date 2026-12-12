@@ -40,6 +40,12 @@ if [ -x "${SCRIPT_DIR}/tools/check-config-writes.sh" ]; then
 	"${SCRIPT_DIR}/tools/check-config-writes.sh" || exit 1
 fi
 
+# the config merge touches user data: its cases run on every build
+if [ -x "${SCRIPT_DIR}/tools/test-config-merge.sh" ]; then
+	echo "[*] config merge cases"
+	"${SCRIPT_DIR}/tools/test-config-merge.sh" || exit 1
+fi
+
 # core API gate: four-part version, shipped scripts fit it, and a changed
 # surface must carry a bump. A script author cannot defend against a silent
 # API change, so the build refuses to make one.

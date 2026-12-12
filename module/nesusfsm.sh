@@ -41,7 +41,7 @@ versionCode=$(grep versionCode $MODDIR/module.prop 2>/dev/null | sed 's/versionC
 
 # machine-readable modes must emit nothing but JSON on stdout
 case "$1" in
-	--backups-json|--backup-status-json|--scripts-json|--review|--meta|--set-config|--set-script-meta|--script-caps|--caps-log) NO_BANNER=1 ;;
+	--backups-json|--backup-status-json|--backup-json|--scripts-json|--review|--meta|--set-config|--set-script-meta|--script-caps|--caps-log) NO_BANNER=1 ;;
 esac
 
 [ -z "$WEBUI_QUIET" ] && [ "${NO_BANNER:-0}" != "1" ] && banner
@@ -483,13 +483,16 @@ apply_cmdline_bootconfig() {
 	susfs set_cmdline_or_bootconfig "$file"
 }
 
-# rewrite only when the status line actually changed (service.sh polls this)
+# the live status used to be written into module.prop's description line. that
+# line is the module's introduction in the manager's list: it grew a keyword per
+# run, and a crash mid-write could truncate the file. it now lives in .state,
+# where a status belongs, and the description stays one sentence.
 set_status() {
-	new="description=$1"
-	old=$(grep '^description=' "$MODDIR/module.prop" 2>/dev/null)
-	[ "$old" = "$new" ] && return 0
-	{ grep -v '^description=' "$MODDIR/module.prop" 2>/dev/null; echo "$new"; } > "$MODDIR/module.prop.tmp.$$" &&
-		mv -f "$MODDIR/module.prop.tmp.$$" "$MODDIR/module.prop"
+	mkdir -p "$STATE_DIR" 2>/dev/null
+	[ "$(cat "$STATE_DIR/last_status" 2>/dev/null)" = "$1" ] && return 0
+	printf '%s\n' "$1" > "$STATE_DIR/last_status.tmp.$$" 2>/dev/null &&
+		mv -f "$STATE_DIR/last_status.tmp.$$" "$STATE_DIR/last_status" 2>/dev/null
+	rm -f "$STATE_DIR/last_status.tmp.$$" 2>/dev/null
 }
 
 status_report() {
@@ -1617,6 +1620,14 @@ case "$1" in
 	--backup-auto) snapshot_configs "${2:-auto}" auto; exit ;;
 	--backups) list_backups; exit ;;
 	--backups-json) list_backups_json; exit ;;
+	--backup-json)
+		# one call for the whole page: every exec() across the WebUI bridge costs
+		# a process spawn, and the backup page made two of them for one screen
+		_st=$(backup_status_json 2>/dev/null)
+		_sl=$(list_backups_json 2>/dev/null)
+		printf '{"status":%s,"snapshots":%s}\n' "${_st:-{\}}" "${_sl:-[]}"
+		exit
+		;;
 	--backup-status-json) backup_status_json; exit ;;
 	--restore) restore_backup "${2:-latest}"; exit ;;
 	--self-heal) self_heal_configs; exit ;;

@@ -15,19 +15,23 @@ async function runCli(args) {
 }
 
 /**
- * Run a flag and parse JSON output. Returns null when the module printed
- * something else (missing file, damaged module.prop, ...).
- * @param {string} flag
- * @returns {Promise<any|null>}
+ * The whole page in one call. Every exec() is a process spawn across the WebUI
+ * bridge, so asking twice for one screen doubled the wait for no reason.
+ * @returns {Promise<{status: any, snapshots: any[]}>}
  */
-async function runJson(flag) {
-    const out = (await runCli([flag])).trim();
-    if (!out.startsWith('[') && !out.startsWith('{')) return null;
+async function fetchData() {
+    const empty = { status: null, snapshots: [] };
+    const raw = (await runCli(['--backup-json'])).trim();
+    if (!raw.startsWith('{')) return empty;
     try {
-        return JSON.parse(out);
+        const parsed = JSON.parse(raw);
+        return {
+            status: parsed.status || null,
+            snapshots: Array.isArray(parsed.snapshots) ? parsed.snapshots : [],
+        };
     } catch (e) {
-        console.error('bad json from', flag, e, out);
-        return null;
+        console.error('bad json from --backup-json', e, raw);
+        return empty;
     }
 }
 
@@ -47,12 +51,16 @@ function statTile(labelKey, value, state = '') {
     return tile;
 }
 
-async function renderStatus() {
+/**
+ * Fill the six tiles from status data.
+ * @param {any|null} status
+ * @returns {void}
+ */
+function renderStatus(status) {
     const box = document.getElementById('bk-stats');
     if (!box) return;
     box.innerHTML = '';
 
-    const status = await runJson('--backup-status-json');
     if (!status) {
         box.appendChild(statTile('backup_stat_count', '—', 'warn'));
         return;
@@ -77,12 +85,16 @@ async function renderStatus() {
     box.appendChild(statTile('backup_stat_prop', prop, status.prop_keep === 'intact' ? 'ok' : 'warn'));
 }
 
-async function renderList() {
+/**
+ * Fill the snapshot list from snapshot data.
+ * @param {any[]} list
+ * @returns {void}
+ */
+function renderList(list) {
     const box = document.getElementById('bk-list');
     if (!box) return;
     box.innerHTML = '';
 
-    const list = await runJson('--backups-json');
     if (!Array.isArray(list) || list.length === 0) {
         const empty = document.createElement('p');
         empty.className = 'bk-empty';
@@ -92,7 +104,7 @@ async function renderList() {
     }
 
     // newest first
-    const latest = list[list.length - 1]?.name;
+    const latest = list[list.length - 1] && list[list.length - 1].name;
 
     [...list].reverse().forEach(snap => {
         const row = document.createElement('div');
@@ -126,45 +138,54 @@ async function renderList() {
     });
 }
 
+/**
+ * Fetch once and render both halves.
+ * @returns {Promise<void>}
+ */
+async function renderAll() {
+    const data = await fetchData();
+    renderStatus(data.status);
+    renderList(data.snapshots);
+}
+
 async function restoreSnapshot(name) {
     if (!confirm(getString('backup_restore_confirm', name))) return;
     const out = await runCli(['--restore', name]);
     showPrompt(getString('backup_restored'), !out.includes('[x]'));
-    await Promise.all([renderStatus(), renderList()]);
+    await renderAll();
 }
 
 async function backupNow() {
     const out = await runCli(['--backup', 'webui:manual']);
     showPrompt(getString('backup_done'), !!out);
-    await Promise.all([renderStatus(), renderList()]);
+    await renderAll();
 }
 
 async function selfHeal() {
     const out = await runCli(['--self-heal']);
     const restored = /self-heal restored:/.test(out);
     showPrompt(getString(restored ? 'backup_healed' : 'backup_nothing_to_heal'), true);
-    await Promise.all([renderStatus(), renderList()]);
+    await renderAll();
 }
 
 export function mount() {
     document.getElementById('bk-now-btn').onclick = backupNow;
     document.getElementById('bk-heal-btn').onclick = selfHeal;
-    document.getElementById('bk-refresh-btn').onclick = () => Promise.all([renderStatus(), renderList()]);
+    document.getElementById('bk-refresh-btn').onclick = () => renderAll();
     // one file in /storage/emulated/0/Download, and the way back in: the same
     // buttons that used to sit on the home page, now inside the backup page so
     // there is one place for "get my config out / put it back"
     document.getElementById('bk-export-btn').onclick = async () => {
         await exportConfig();
-        await Promise.all([renderStatus(), renderList()]);
+        await renderAll();
     };
     document.getElementById('bk-import-btn').onclick = async () => {
         await restoreConfig();
-        await Promise.all([renderStatus(), renderList()]);
+        await renderAll();
     };
 }
 
 export function onShow() {
     updateUIVisibility();
-    renderStatus();
-    renderList();
+    renderAll();
 }

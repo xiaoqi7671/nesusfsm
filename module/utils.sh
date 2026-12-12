@@ -208,6 +208,14 @@ snapshot_meta_field() {
 	elif [ -f "$BACKUP_ROOT/$_b/MANIFEST" ]; then
 		_m=$(cat "$BACKUP_ROOT/$_b/MANIFEST" 2>/dev/null)
 	fi
+	# reading a snapshot used to decompress its archive twice per field: the
+	# backup page asked for two fields per snapshot and paid for every one.
+	# the manifest is small and never changes, so keep it next to the archive
+	if [ -n "$_m" ] && [ ! -f "$BACKUP_ROOT/$_b.meta" ]; then
+		printf '%s\n' "$_m" > "$BACKUP_ROOT/$_b.meta.cache.$$" 2>/dev/null &&
+			mv -f "$BACKUP_ROOT/$_b.meta.cache.$$" "$BACKUP_ROOT/$_b.meta" 2>/dev/null
+		rm -f "$BACKUP_ROOT/$_b.meta.cache.$$" 2>/dev/null
+	fi
 	printf '%s\n' "$_m" | sed -n "s/^$_k=//p" | head -n1
 }
 
@@ -454,6 +462,10 @@ _snapshot_configs_body() {
 	echo "$_hash" > "$STATE_DIR/last_backup_hash"
 	[ -n "$(date +%s 2>/dev/null)" ] && date +%s > "$STATE_DIR/last_backup_time"
 
+	# warm the sidecar now, so the first time the backup page opens it reads a
+	# small file instead of decompressing this snapshot's archive
+	case "$_out" in *.tar.gz) snapshot_meta_field "$_base" reason >/dev/null 2>&1 ;; esac
+
 	module_prop_keep_sync
 	prune_backups
 
@@ -486,12 +498,15 @@ _json_str() {
 
 list_backups_json() {
 	_first=1
+	# one du for every snapshot, instead of one process each
+	_sizes=$(du -sk "$BACKUP_ROOT"/* 2>/dev/null)
 	printf '['
 	for _b in $(snapshot_bases); do
 		_p=$(snapshot_path "$_b")
 		_reason=$(_json_str "$(snapshot_meta_field "$_b" reason)")
 		_time=$(_json_str "$(snapshot_meta_field "$_b" time)")
-		_size=$(_json_str "$(du -sh "$_p" 2>/dev/null | cut -f1)")
+		_k=$(printf '%s\n' "$_sizes" | grep -F "/$_b" | head -n1 | cut -f1)
+		_size=$(human_size "${_k:-0}")
 		_kind=tar.gz
 		[ -d "$_p" ] && _kind=dir
 		[ "$_first" = "1" ] || printf ','
@@ -671,3 +686,13 @@ _self_heal_body() {
 }
 
 # EOF
+
+# human_size <kilobytes> -> "12K" / "3.4M", without spawning du per call
+human_size() {
+	_k=${1:-0}
+	case "$_k" in ''|*[!0-9]*) echo '?'; return 0 ;; esac
+	if [ "$_k" -lt 1024 ]; then echo "${_k}K"; return 0; fi
+	_m=$((_k / 1024))
+	if [ "$_m" -lt 1024 ]; then echo "${_m}M"; return 0; fi
+	echo "$((_m / 1024))G"
+}

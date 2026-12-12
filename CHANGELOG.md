@@ -1,5 +1,42 @@
 # Changelog
 
+## [v2.4.0]
+
+### Fixed
+
+- **The config merge could empty a list file.** It was written for `KEY=value`
+  files and applied to every file, so `sus_paths.txt`, `sus_maps.txt`,
+  `kstat_paths.txt`, `open_redirect.txt` and `cmdline_or_bootconfig.txt` lost
+  every line and came back with only the `#id` header. A file is now rewritten
+  only when every one of its lines is a comment or a `KEY=value` pair; anything
+  else is left exactly as it is. The file about to be rewritten is copied to
+  `.state/config_prev/<version>/` first
+- The merge has cases in `tools/test-config-merge.sh` and they run on every
+  build: list file, empty file, unknown keys, values with spaces
+
+### Changed
+
+- **The module description is one short line again.** The live status used to be
+  written into it, so it gained a keyword on every run; it now lives in
+  `.state/last_status` and is shown in **More -> About**
+- The backup page makes **one** CLI call instead of two (`--backup-json`), reads
+  each snapshot's manifest from a sidecar written at snapshot time instead of
+  decompressing the archive, and measures all snapshots with a single `du`
+- The docs are no longer inlined into the WebUI bundle: opening a document
+  fetches that one file from `webroot/docs/`, so the first paint carries 12
+  documents less
+
+### Added
+
+- The backup card is back on the home page, with the shape it used to have: one
+  button snapshots now, the other opens the snapshot page. It reports the count
+  and the newest snapshot
+
+### Style
+
+- Dialogs use the same 16px corner radius as the cards around them instead of
+  Material's 28px, which read as something bolted on
+
 ## [v2.3.1]
 
 The shipped scripts moved into the config directory, but the editor still had

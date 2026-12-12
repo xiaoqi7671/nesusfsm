@@ -1,5 +1,5 @@
 import { exec } from 'kernelsu-alt';
-import { showPrompt, linkRedirect, updateUIVisibility, moduleDirectory, escapeHtml } from '../../utils/util.js';
+import { showPrompt, linkRedirect, updateUIVisibility, moduleDirectory, basePath, escapeHtml } from '../../utils/util.js';
 import { getString } from '../../utils/language.js';
 import { setupDocsMenu } from '../../utils/docs.js';
 import { formatCapturedLogs, capturedLogs, clearCapturedLogs } from '../../utils/log_catcher.js';
@@ -45,6 +45,15 @@ function openAboutDialog() {
             versionEl.textContent = m ? m[1].trim() : '';
         })
         .catch(err => console.warn('version lookup failed:', err));
+
+    // detail belongs here, not in the one-line introduction the manager shows
+    exec(`cat ${basePath}/.state/last_status 2>/dev/null`)
+        .then(({ errno, stdout }) => {
+            const statusEl = document.getElementById('about-status-text');
+            if (!statusEl || errno !== 0) return;
+            statusEl.textContent = (stdout || '').trim();
+        })
+        .catch(err => console.warn('status lookup failed:', err));
 }
 
 /**
