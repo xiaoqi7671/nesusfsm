@@ -1513,6 +1513,69 @@ apply_staged() {
 	echo "[*] the payload was replaced under the running shell, so: nesusfsm --reload"
 }
 
+# --- snapshot backend ------------------------------------------------------
+snapshot_doctor() {
+	# the archive tool is a foreign binary in the payload: prove it runs, proves
+	# it writes, proves it reads back, before anyone trusts it with a backup
+	echo "[*] binary   : $SEVEN_Z"
+	if [ ! -x "$SEVEN_Z" ]; then
+		echo "[!] not executable - snapshots fall back to tar.gz"
+		return 1
+	fi
+	if ! "$SEVEN_Z" i >/dev/null 2>&1; then
+		echo "[!] it does not run on this device (wrong arch, missing linker?)"
+		echo "[!] snapshots fall back to tar.gz"
+		return 1
+	fi
+	echo "[*] version  : $("$SEVEN_Z" i 2>/dev/null | sed -n 's/^7-Zip [^ ]* \([0-9][0-9.]*\).*/\1/p' | head -n1)"
+	echo "[*] backend  : $(_snap_backend)"
+	_t="$BACKUP_ROOT/.doctor.$$"
+	rm -rf "$_t" && mkdir -p "$_t/in" && printf 'hello\n' > "$_t/in/MANIFEST"
+	# relative path on purpose: an absolute one would be stored inside the
+	# archive, and every extraction would recreate the whole directory tree
+	if ( cd "$_t/in" && "$SEVEN_Z" a -t7z -ms=off -mx=1 "$_t/probe.7z" MANIFEST ) >/dev/null 2>&1; then
+		echo "[+] write    : ok"
+	else
+		echo "[!] write    : failed"
+		rm -rf "$_t"; return 1
+	fi
+	if "$SEVEN_Z" l -slt "$_t/probe.7z" 2>/dev/null | grep -q '^Path = '; then
+		echo "[+] list     : ok"
+	else
+		echo "[!] list     : failed"
+		rm -rf "$_t"; return 1
+	fi
+	if "$SEVEN_Z" x -y -o"$_t/out" "$_t/probe.7z" >/dev/null 2>&1 && [ -f "$_t/out/MANIFEST" ]; then
+		echo "[+] extract  : ok"
+	else
+		echo "[!] extract  : failed"
+		rm -rf "$_t"; return 1
+	fi
+	rm -rf "$_t"
+	echo "[+] snapshots use 7z, one file each, reason inside the archive"
+}
+
+drop_legacy_snapshots() {
+	# 2.4.0 and older wrote tar.gz. this build does not read them back, so they
+	# are dead weight - but they are still the user's data, so the deletion is
+	# only ever explicit
+	_n=$(legacy_snapshot_count)
+	if [ "$_n" = "0" ]; then
+		echo "[*] no legacy tar.gz snapshots"
+		return 0
+	fi
+	echo "[*] removing $_n tar.gz snapshot(s) this build cannot restore"
+	for _l in "$BACKUP_ROOT"/*.tar.gz "$BACKUP_ROOT"/*.meta; do
+		[ -f "$_l" ] || continue
+		rm -f "$_l" && echo "[-] $(basename "$_l")"
+	done
+	for _d in "$BACKUP_ROOT"/snap-*/; do
+		[ -d "$_d" ] || continue
+		rm -rf "$_d" && echo "[-] $(basename "$_d")/"
+	done
+	echo "[+] done"
+}
+
 show_status() {
 	echo "[*] kernel susfs : $(check_kernel_susfs && echo "yes (config or helper)" || echo "not confirmed")"
 	echo "[*] userspace    : ${SUSFS_BIN}"
@@ -1523,7 +1586,9 @@ show_status() {
 	echo "[*] backup root  : $BACKUP_ROOT ($(du -sh "$BACKUP_ROOT" 2>/dev/null | cut -f1))"
 	echo "[*] auto backup  : $(cfg_get ENABLE_AUTO_BACKUP 1) (every $(cfg_get AUTO_BACKUP_INTERVAL 1800)s)"
 	echo "[*] retention    : $(cfg_get KEEP_BACKUPS 12) snaps / $(cfg_get BACKUP_MAX_AGE_DAYS 7)d / $(cfg_get BACKUP_MAX_MB 20)MB"
-	echo "[*] backups      : $(snapshot_bases | wc -l) snapshots"
+	echo "[*] snapshots    : $(snapshot_bases | wc -l) ($(_snap_backend))"
+	_leg=$(legacy_snapshot_count)
+	[ "${_leg:-0}" -gt 0 ] && echo "                   $_leg legacy tar.gz, not restorable (--drop-legacy-snapshots)"
 	_latest=$(latest_backup)
 	[ -n "$_latest" ] && echo "[*] latest       : $_latest ($(snapshot_meta_field "$_latest" reason))"
 	_keepver=$(sed -n 's/^versionCode=//p' "$MODULE_PROP_KEEP" 2>/dev/null | head -n1)
@@ -1585,6 +1650,8 @@ show_help () {
 	printf " --sync-module \t\t\treseed the live runtime and scripts, drop extras\n"
 	printf " --seed-runtime \t\t\tcopy the shipped runtime and scripts now\n"
 	printf " --apply-staged \t\t\tswap a staged update in now, no reboot\n"
+	printf " --snapshot-doctor \t\t\tprove the archive tool writes and reads\n"
+	printf " --drop-legacy-snapshots \tdelete tar.gz snapshots this build cannot restore\n"
 	printf " --verify [--quiet] \t\t\tcheck every payload file against its md5\n"
 	printf " --diagnose [path] \t\t\tdump everything needed to debug an install\n"
 	printf " --review <file.lua> [--json] \t\tlist what a script is allowed to do, no execution\n"
@@ -1620,14 +1687,7 @@ case "$1" in
 	--backup-auto) snapshot_configs "${2:-auto}" auto; exit ;;
 	--backups) list_backups; exit ;;
 	--backups-json) list_backups_json; exit ;;
-	--backup-json)
-		# one call for the whole page: every exec() across the WebUI bridge costs
-		# a process spawn, and the backup page made two of them for one screen
-		_st=$(backup_status_json 2>/dev/null)
-		_sl=$(list_backups_json 2>/dev/null)
-		printf '{"status":%s,"snapshots":%s}\n' "${_st:-{\}}" "${_sl:-[]}"
-		exit
-		;;
+	--backup-json) backup_page_json; exit ;;
 	--backup-status-json) backup_status_json; exit ;;
 	--restore) restore_backup "${2:-latest}"; exit ;;
 	--self-heal) self_heal_configs; exit ;;
@@ -1654,6 +1714,8 @@ case "$1" in
 		exit
 		;;
 	--apply-staged) apply_staged; exit ;;
+	--snapshot-doctor) snapshot_doctor; exit ;;
+	--drop-legacy-snapshots) drop_legacy_snapshots; exit ;;
 	--verify) shift; verify_payload "$@"; exit ;;
 	--diagnose) shift; diagnose "$1"; exit ;;
 	--meta) shift; show_meta "$1"; exit ;;

@@ -6,7 +6,8 @@ Your config directory lives on `/data/adb`, which is exactly where a crash, a fu
 
 `/data/adb/nesusfsm_backups` — deliberately **outside** `/data/adb/nesusfsm`. If the config dir is wiped, the snapshots survive.
 
-- `snap-YYYYMMDD-HHMMSS.tar.gz` — one archive per snapshot
+- `snap-YYYYMMDD-HHMMSS.7z` — one archive per snapshot, written with the shipped `bin/7zr`
+- The first entry inside is `MANIFEST` (time, reason, version, file count), plus a zero-byte `META_reason=<reason>` entry: 7z keeps its entry index at the end of the file, so listing reads the tail and never decompresses the payload
 - `snap-YYYYMMDD-HHMMSS.meta` — reason, timestamp, file count
 - `module.prop.keep` — cold copy of a known-good `module.prop`, rewritten only when `versionCode` changes
 - `/data/adb/modules/nesusfsm/module.prop.baseline` — the file shipped with the module, last-resort recovery

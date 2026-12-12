@@ -6,7 +6,8 @@
 
 `/data/adb/nesusfsm_backups`，故意放在 `/data/adb/nesusfsm` **之外**。配置目录被清空，快照还在。
 
-- `snap-YYYYMMDD-HHMMSS.tar.gz` —— 每份快照一个压缩包
+- `snap-YYYYMMDD-HHMMSS.7z` —— 每份快照一个压缩包，用自带的 `bin/7zr` 写
+- 包内第一个条目是 `MANIFEST`（时间、原因、版本、文件数），另有一个零字节条目 `META_reason=<原因>`：7z 把条目索引放在文件尾部，所以列表页读原因只需读文件尾，不解压内容
 - `snap-YYYYMMDD-HHMMSS.meta` —— 原因、时间、文件数
 - `module.prop.keep` —— 已知良好的 `module.prop` 冷备，只在 `versionCode` 变化时重写
 - `/data/adb/modules/nesusfsm/module.prop.baseline` —— 随模块发布的原件，最后一道恢复来源
@@ -28,7 +29,9 @@
 | `BACKUP_MAX_AGE_DAYS` | `7` | 超过这个天数的快照删除 |
 | `BACKUP_MAX_MB` | `20` | 整个备份目录的硬上限 |
 
-压缩用设备上已有的工具：优先 `busybox tar`，其次 `toybox tar` / 系统 `tar`，都没有就退回目录快照。全程不联网、不下载。
+压缩用模块自带的 `bin/7zr`（aarch64，来自 7-Zip 26.06，LGPL，见 `bin/7zr.NOTICE`）。它跑不起来时自动退回旧版 `tar.gz` 路径，备份不会因为归档工具坏掉而停止：`nesusfsm --snapshot-doctor` 会当场验一遍写、列、解。
+
+2.4.0 及更早写的是 `tar.gz`，本版不再读回。它们留在原地，`nesusfsm --status` 会报数量，`nesusfsm --drop-legacy-snapshots` 才会删。
 
 ## 启动阶段保护
 

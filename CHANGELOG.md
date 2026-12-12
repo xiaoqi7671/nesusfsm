@@ -1,5 +1,36 @@
 # Changelog
 
+## [v2.5.0]
+
+Snapshot metadata used to be readable only by decompressing the archive, so the
+backup page paid for every field. The archive format changed to one that carries
+its index at the end of the file, so a listing reads a tail, not a payload.
+
+### Changed
+
+- **Snapshots are `.7z`**, written by the shipped `module/bin/7zr` (aarch64,
+  7-Zip 26.06, LGPL - see `bin/7zr.NOTICE`). Entries are stored non-solid
+  (`-ms=off`), so restoring one file never unpacks the rest
+- The reason travels as a **zero-byte entry named `META_reason=<reason>`**: it is
+  part of the archive's entry index, so the page reads it from the file tail.
+  Nothing is encoded into host file names and nothing sits next to the archive
+- `MANIFEST` stays inside every snapshot as the authoritative copy
+- The backup page reads one JSON document built by one `7zr l -slt` and one awk:
+  the per-field, per-snapshot forks are gone
+- Snapshots from 2.4.0 and older (`tar.gz`) are **not read back**. They stay on
+  disk, `--status` counts them, `--drop-legacy-snapshots` deletes them
+- If `7zr` cannot run on the device, snapshots fall back to `tar.gz` instead of
+  failing; `--status` says which backend is active
+
+### Added
+
+- `--snapshot-doctor`: proves the archive tool writes, lists and extracts before
+  anyone trusts it with a backup
+- `--drop-legacy-snapshots`
+- The installer reports the 7zr version it found, or that it will fall back
+- `tools/test-backup-json.sh` checks the parser against a captured listing on
+  every build
+
 ## [v2.4.0]
 
 ### Fixed

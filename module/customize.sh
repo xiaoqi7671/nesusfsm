@@ -286,9 +286,17 @@ fi
 
 # a truncated module.prop is how a crash loses the module name: keep a copy
 cp -f "$MODPATH/module.prop" "$MODPATH/module.prop.baseline" 2>/dev/null
-chmod 755 "$MODPATH/nesusfsm.sh" "$MODPATH/bin/lua-aarch64" 2>/dev/null
+chmod 755 "$MODPATH/nesusfsm.sh" "$MODPATH/bin/lua-aarch64" "$MODPATH/bin/7zr" 2>/dev/null
 chmod 644 "$MODPATH"/core/*.lua 2>/dev/null
 chmod 644 "$MODPATH/post-fs-data.sh" "$MODPATH/service.sh" "$MODPATH/uninstall.sh" 2>/dev/null
+
+# the archive tool is a shipped binary: say whether it runs here, now, instead
+# of finding out when the first backup silently falls back
+if [ -x "$MODPATH/bin/7zr" ] && "$MODPATH/bin/7zr" i >/dev/null 2>&1; then
+	ui_print "    [+] 7zr: $("$MODPATH/bin/7zr" i 2>/dev/null | sed -n 's/^7-Zip [^ ]* \([0-9][0-9.]*\).*/\1/p' | head -n1) - snapshots are .7z"
+else
+	ui_print "    [!] 7zr does not run on this device: snapshots fall back to tar.gz"
+fi
 
 # --- 5  handover -----------------------------------------------------------
 # this module owns no /system file, no system.prop, no initrc, no preinit: an

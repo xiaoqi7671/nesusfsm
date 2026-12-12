@@ -46,6 +46,12 @@ if [ -x "${SCRIPT_DIR}/tools/test-config-merge.sh" ]; then
 	"${SCRIPT_DIR}/tools/test-config-merge.sh" || exit 1
 fi
 
+# the backup page's JSON parser runs against a captured 7z listing, since the
+# archived tool itself is an Android binary that cannot run here
+if [ -x "${SCRIPT_DIR}/tools/test-backup-json.sh" ]; then
+	"${SCRIPT_DIR}/tools/test-backup-json.sh" || exit 1
+fi
+
 # core API gate: four-part version, shipped scripts fit it, and a changed
 # surface must carry a bump. A script author cannot defend against a silent
 # API change, so the build refuses to make one.

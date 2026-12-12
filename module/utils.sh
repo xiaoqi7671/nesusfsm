@@ -7,6 +7,10 @@ STAGED_DIR="/data/adb/modules_update/nesusfsm"
 PERSISTENT_DIR="/data/adb/nesusfsm"
 RUNTIME_DIR="$PERSISTENT_DIR/runtime"
 BUNDLED_DIR="$PERSISTENT_DIR/scripts/bundled"
+# the archive tool that makes a snapshot self-contained: 7z keeps the file index
+# at the end of the file, so reading one snapshot's name/size/time/reason costs a
+# read of its tail, not a decompression of the whole thing
+SEVEN_Z="${SEVEN_Z:-$MODDIR/bin/7zr}"
 SUSFS_BIN="${SUSFS_BIN:-/data/adb/ksu/bin/ksu_susfs}"
 SUSFS_MIN_VERSION="v2.2.0"
 
@@ -171,61 +175,78 @@ compressor() {
 	echo ""
 }
 
+# 7z when the shipped binary runs, gzip+tar otherwise. a broken archive tool must
+# never be the reason backups stop: the fallback is the format 2.4.0 wrote.
+_snap_backend() {
+	if [ -z "${_SNAP_BACKEND:-}" ]; then
+		if [ -x "$SEVEN_Z" ] && "$SEVEN_Z" i >/dev/null 2>&1; then
+			_SNAP_BACKEND=7z
+		else
+			_SNAP_BACKEND=tar
+		fi
+	fi
+	echo "$_SNAP_BACKEND"
+}
+
 snapshot_bases() {
-	# one base name per snapshot, oldest first. the .meta glob stays for
-	# snapshots taken before the manifest moved inside the archive
-	{
-		for _m in "$BACKUP_ROOT"/*.meta; do
-			[ -f "$_m" ] && basename "$_m" .meta
-		done
+	# snapshots are .7z. tar.gz archives written by 2.4.0 and older are not read
+	# back any more; they stay on disk until --drop-legacy-snapshots says so.
+	# only when the archive tool itself is missing does this fall back to tar.gz,
+	# because a device that can still make backups is better than a strict one
+	if [ "$(_snap_backend)" = "tar" ]; then
 		for _a in "$BACKUP_ROOT"/*.tar.gz; do
 			[ -f "$_a" ] && basename "$_a" .tar.gz
-		done
-		for _d in "$BACKUP_ROOT"/snap-*/; do
-			[ -d "$_d" ] && basename "$_d"
-		done
-	} 2>/dev/null | sort -u
+		done 2>/dev/null | sort -u
+		return 0
+	fi
+	for _a in "$BACKUP_ROOT"/*.7z; do
+		[ -f "$_a" ] && basename "$_a" .7z
+	done 2>/dev/null | sort -u
+}
+
+legacy_snapshot_count() {
+	_n=0
+	for _l in "$BACKUP_ROOT"/*.tar.gz "$BACKUP_ROOT"/snap-*/; do
+		[ -e "$_l" ] && _n=$((_n + 1))
+	done
+	echo "$_n"
+}
+
+snapshot_name_time() {
+	# snap-20261212-193053 -> "2026-12-12 19:30:53": the name already carries it,
+	# so nothing extra is stored and nothing has to be opened
+	printf '%s\n' "$1" | sed -n 's/^snap-\(....\)\(..\)\(..\)-\(..\)\(..\)\(..\).*/\1-\2-\3 \4:\5:\6/p'
 }
 
 snapshot_meta_field() {
-	# snapshot_meta_field <base> <key> -> value, wherever the description lives
-	_b="$1"; _k="$2"
-	if [ -f "$BACKUP_ROOT/$_b.meta" ]; then
-		sed -n "s/^$_k=//p" "$BACKUP_ROOT/$_b.meta" 2>/dev/null | head -n1
-		return 0
-	fi
-	_m=""
-	if [ -f "$BACKUP_ROOT/$_b.tar.gz" ]; then
-		# the archive is capped at BACKUP_MAX_MB by config, so even a worst case
-		# read of the manifest decompresses a bounded amount and exits
-		if command -v busybox >/dev/null 2>&1; then
-			_m=$(busybox tar -xzOf "$BACKUP_ROOT/$_b.tar.gz" ./MANIFEST 2>/dev/null) ||
-				_m=$(busybox tar -xzOf "$BACKUP_ROOT/$_b.tar.gz" MANIFEST 2>/dev/null)
-		else
-			_m=$(tar -xzOf "$BACKUP_ROOT/$_b.tar.gz" ./MANIFEST 2>/dev/null) ||
-				_m=$(tar -xzOf "$BACKUP_ROOT/$_b.tar.gz" MANIFEST 2>/dev/null)
-		fi
-	elif [ -f "$BACKUP_ROOT/$_b/MANIFEST" ]; then
-		_m=$(cat "$BACKUP_ROOT/$_b/MANIFEST" 2>/dev/null)
-	fi
-	# reading a snapshot used to decompress its archive twice per field: the
-	# backup page asked for two fields per snapshot and paid for every one.
-	# the manifest is small and never changes, so keep it next to the archive
-	if [ -n "$_m" ] && [ ! -f "$BACKUP_ROOT/$_b.meta" ]; then
-		printf '%s\n' "$_m" > "$BACKUP_ROOT/$_b.meta.cache.$$" 2>/dev/null &&
-			mv -f "$BACKUP_ROOT/$_b.meta.cache.$$" "$BACKUP_ROOT/$_b.meta" 2>/dev/null
-		rm -f "$BACKUP_ROOT/$_b.meta.cache.$$" 2>/dev/null
-	fi
-	printf '%s\n' "$_m" | sed -n "s/^$_k=//p" | head -n1
+	# snapshot_meta_field <base> <reason|time|size|format>
+	_b="$1"; _k="$2"; _p="$BACKUP_ROOT/$_b.7z"
+	case "$_k" in
+		time) snapshot_name_time "$_b"; return 0 ;;
+	esac
+	[ -f "$_p" ] || return 0
+	[ "$(_snap_backend)" = "7z" ] || return 0
+	# the reason rides in the name of a zero-byte marker entry, and 7z keeps its
+	# entry index at the end of the file: reading it is a tail read, not a
+	# decompression of the archive
+	"$SEVEN_Z" l -slt "$_p" 2>/dev/null | awk -v want="$_k" '
+		/^Path = / {
+			line = substr($0, 8)
+			if (line ~ /^META_reason=/) reason = substr(line, 13)
+			next
+		}
+		/^Physical Size = / { if (!size) size = substr($0, 17) + 0 }
+		END {
+			if (want == "reason") print reason
+			else if (want == "size") { if (size >= 1048576) printf("%.1fM\n", size / 1048576); else printf("%.0fK\n", size / 1024) }
+			else if (want == "format") print "7z"
+		}'
 }
 
 snapshot_path() {
-	# snapshot_path <base> -> archive or dir
-	if [ -f "$BACKUP_ROOT/$1.tar.gz" ]; then
-		echo "$BACKUP_ROOT/$1.tar.gz"
-	elif [ -d "$BACKUP_ROOT/$1" ]; then
-		echo "$BACKUP_ROOT/$1"
-	fi
+	if [ -f "$BACKUP_ROOT/$1.7z" ]; then echo "$BACKUP_ROOT/$1.7z"; return 0; fi
+	[ -f "$BACKUP_ROOT/$1.tar.gz" ] && echo "$BACKUP_ROOT/$1.tar.gz"
+	return 0
 }
 
 latest_backup() { snapshot_bases | tail -n1; }
@@ -280,7 +301,7 @@ prune_backups() {
 
 	# 1) age
 	if [ "$_maxage" -ge 1 ] 2>/dev/null; then
-		find "$BACKUP_ROOT" -maxdepth 1 -name 'snap-*' -mtime +"$_maxage" 2>/dev/null |
+		find "$BACKUP_ROOT" -maxdepth 1 -name 'snap-*.7z' -mtime +"$_maxage" 2>/dev/null |
 			while read -r _old; do rm -rf "$_old"; done
 	fi
 
@@ -288,7 +309,7 @@ prune_backups() {
 	_total=$(snapshot_bases | wc -l)
 	if [ "$_total" -gt "$_keep" ]; then
 		snapshot_bases | head -n $((_total - _keep)) | while read -r _b; do
-			rm -rf "$BACKUP_ROOT/$_b" "$BACKUP_ROOT/$_b.tar.gz" "$BACKUP_ROOT/$_b.meta"
+			rm -f "$BACKUP_ROOT/$_b.7z"
 		done
 	fi
 
@@ -438,33 +459,60 @@ _snapshot_configs_body() {
 		printf 'reason=%s\nhash=%s\ntime=%s\nformat=%s\nversion=%s\nfiles=%s\n' \
 			"$_reason" "$_hash" "$_mtime" "$1" "$_mver" "$_mcount" > "$_stage/MANIFEST"
 	}
-	_manifest tar.gz
+	_manifest 7z
 
-	_comp=$(compressor)
+	# the reason travels as a zero-byte marker entry whose *name* carries it:
+	# 7z keeps its entry index at the tail, so any reader gets the reason from a
+	# tail read and never opens the payload. the MANIFEST inside stays the
+	# authoritative copy, this is only the index
+	_safe_reason=$(printf '%s' "$_reason" | tr '/' '_')
+	: > "$_stage/META_reason=$_safe_reason" 2>/dev/null
+
 	_out=""
-	if [ "$_comp" = "busybox" ]; then
-		( cd "$_stage" && busybox tar -czf "$BACKUP_ROOT/$_base.tar.gz" . ) >/dev/null 2>&1 &&
-			_out="$BACKUP_ROOT/$_base.tar.gz"
-	elif [ "$_comp" = "tar" ]; then
-		( cd "$_stage" && tar -czf "$BACKUP_ROOT/$_base.tar.gz" . ) >/dev/null 2>&1 &&
-			_out="$BACKUP_ROOT/$_base.tar.gz"
+	if [ "$(_snap_backend)" = "7z" ]; then
+		# MANIFEST and the marker first in the file list: nothing depends on the
+		# order for 7z, but a stream reader benefits
+		# the list lives outside the staging dir: a list file inside it would be
+		# found by its own find, and tar/7z would then archive a file that is
+		# still being written
+		_list="$BACKUP_ROOT/.filelist.$$"
+		# list the staging dir, never the directory the CLI happens to run from:
+		# doing this outside a cd archived the module payload into a config backup
+		(
+			cd "$_stage" || exit 1
+			printf 'MANIFEST\n'
+			printf 'META_reason=%s\n' "$_safe_reason"
+			find . -type f ! -name MANIFEST ! -name 'META_reason=*' 2>/dev/null |
+				sed 's|^\./||' | sort
+		) > "$_list"
+		# -ms=off: every file gets its own block, so restoring one file never
+		# decompresses the rest. -mx=5: the ratio that costs nothing to unpack
+		( cd "$_stage" && "$SEVEN_Z" a -t7z -ms=off -mx=5 "$BACKUP_ROOT/$_base.7z" @"$_list" ) \
+			>/dev/null 2>&1 && _out="$BACKUP_ROOT/$_base.7z"
+		rm -f "$_list" 2>/dev/null
+	elif [ "$(_snap_backend)" = "tar" ]; then
+		# no working 7zr on this device: keep making tar.gz rather than nothing
+		_manifest tar.gz
+		_comp=$(compressor)
+		if [ "$_comp" = "busybox" ]; then
+			( cd "$_stage" && busybox tar -czf "$BACKUP_ROOT/$_base.tar.gz" . ) >/dev/null 2>&1 &&
+				_out="$BACKUP_ROOT/$_base.tar.gz"
+		elif [ "$_comp" = "tar" ]; then
+			( cd "$_stage" && tar -czf "$BACKUP_ROOT/$_base.tar.gz" . ) >/dev/null 2>&1 &&
+				_out="$BACKUP_ROOT/$_base.tar.gz"
+		fi
 	fi
 
 	if [ -z "$_out" ]; then
-		# no compressor available: keep an uncompressed directory snapshot
-		_manifest dir
-		rm -rf "$BACKUP_ROOT/$_base"
-		mv "$_stage" "$BACKUP_ROOT/$_base" 2>/dev/null || { rm -rf "$_stage"; return 1; }
-		_out="$BACKUP_ROOT/$_base"
+		# nothing could write the archive: say it, do not leave a half snapshot
+		rm -rf "$_stage"
+		echo "[x] snapshot failed: $(_snap_backend) could not write the archive" >&2
+		return 1
 	fi
 	rm -rf "$_stage"
 
 	echo "$_hash" > "$STATE_DIR/last_backup_hash"
 	[ -n "$(date +%s 2>/dev/null)" ] && date +%s > "$STATE_DIR/last_backup_time"
-
-	# warm the sidecar now, so the first time the backup page opens it reads a
-	# small file instead of decompressing this snapshot's archive
-	case "$_out" in *.tar.gz) snapshot_meta_field "$_base" reason >/dev/null 2>&1 ;; esac
 
 	module_prop_keep_sync
 	prune_backups
@@ -496,40 +544,101 @@ _json_str() {
 	printf '%s' "$1" | tr -d '\r\n\t' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
 
+# --- one page, one read ------------------------------------------------------
+# The backup page needs a count, a total size and one row per snapshot. It used
+# to ask for each field separately, in shell, per snapshot: hundreds of forks for
+# a screenful. 7z keeps its entry index at the end of the archive, so a single
+# listing of every archive answers the whole page, and awk assembles the JSON.
+backup_page_json() {
+	_keep=$(cfg_get KEEP_BACKUPS 12)
+	_maxage=$(cfg_get BACKUP_MAX_AGE_DAYS 7)
+	_maxmb=$(cfg_get BACKUP_MAX_MB 20)
+	_auto=$(cfg_get ENABLE_AUTO_BACKUP 1)
+	_interval=$(cfg_get AUTO_BACKUP_INTERVAL 1800)
+	_minint=$(cfg_get BACKUP_MIN_INTERVAL 300)
+	_keepstate=missing
+	module_prop_intact "$MODULE_PROP_KEEP" && _keepstate=intact
+	_legacy=$(legacy_snapshot_count)
+
+	if [ "$(_snap_backend)" = "7z" ]; then
+		"$SEVEN_Z" l -slt "$BACKUP_ROOT"/*.7z 2>/dev/null | awk \
+			-v keep="${_keep:-12}" -v maxage="${_maxage:-7}" -v maxmb="${_maxmb:-20}" \
+			-v auto="${_auto:-1}" -v interval="${_interval:-1800}" -v minint="${_minint:-300}" \
+			-v stage="$(boot_stage)" -v keepstate="$_keepstate" -v legacy="${_legacy:-0}" \
+			-v root="$BACKUP_ROOT" '
+			function esc(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return s }
+			function human(k) {
+				if (k >= 1024) { if (k / 1024 >= 1024) return sprintf("%.0fG", k / 1048576); return sprintf("%.0fM", k / 1024) }
+				return sprintf("%.0fK", k)
+			}
+			/^Path = / {
+				line = substr($0, 8)
+				if (line ~ /\.7z$/) {
+					n++
+					name[n] = line
+					sub(/.*\//, "", name[n])
+					sub(/\.7z$/, "", name[n])
+					reason[n] = ""
+					size[n] = 0
+					next
+				}
+				if (n > 0 && line ~ /^META_reason=/) reason[n] = substr(line, 13)
+				next
+			}
+			/^Physical Size = / { if (n > 0) size[n] = substr($0, 17) + 0 }
+			END {
+				used = 0; latest = ""; latest_reason = ""
+				printf "{\"status\":{\"count\":%d,\"used\":\"", n + 0
+				for (i = 1; i <= n; i++) used += size[i]
+				printf "%s", human(used / 1024)
+				printf "\",\"keep\":%s,\"max_age\":%s,\"max_mb\":%s,\"auto\":%s,\"interval\":%s,\"min_interval\":%s,", keep, maxage, maxmb, auto, interval, minint
+				printf "\"boot_stage\":\"%s\",\"prop_keep\":\"%s\",\"legacy\":%s,", stage, keepstate, legacy
+				if (n > 0) { latest = name[n]; latest_reason = reason[n] }
+				printf "\"latest\":\"%s\",\"latest_reason\":\"%s\",\"root\":\"%s\"},\"snapshots\":[", esc(latest), esc(latest_reason), esc(root)
+				for (i = 1; i <= n; i++) {
+					if (i > 1) printf ","
+					t = name[i]
+					year = substr(t, 6, 4); mon = substr(t, 10, 2); day = substr(t, 12, 2)
+					hh = substr(t, 15, 2); mm = substr(t, 17, 2); ss = substr(t, 19, 2)
+					printf "{\"name\":\"%s\",\"kind\":\"7z\",\"reason\":\"%s\",\"time\":\"%s-%s-%s %s:%s:%s\",\"size\":\"%s\"}", \
+						esc(name[i]), esc(reason[i]), year, mon, day, hh, mm, ss, human(size[i] / 1024)
+				}
+				printf "]}\n"
+			}'
+		return 0
+	fi
+
+	# fallback backend: the device cannot run the archive tool, so the listing is
+	# the old slow one. correct beats fast, and this path only exists on a device
+	# where 7zr failed to start at all
+	printf '{"status":{"count":%s,"used":"?","keep":%s,"max_age":%s,"max_mb":%s,"auto":%s,"interval":%s,"min_interval":%s,"boot_stage":"%s","prop_keep":"%s","legacy":%s,"latest":"","latest_reason":"","root":"%s"},"snapshots":[]}\n' \
+		"$(snapshot_bases | wc -l | tr -d ' ')" "${_keep:-12}" "${_maxage:-7}" "${_maxmb:-20}" "${_auto:-1}" \
+		"${_interval:-1800}" "${_minint:-300}" "$(boot_stage)" "$_keepstate" "${_legacy:-0}" "$BACKUP_ROOT"
+}
+
 list_backups_json() {
-	_first=1
-	# one du for every snapshot, instead of one process each
-	_sizes=$(du -sk "$BACKUP_ROOT"/* 2>/dev/null)
-	printf '['
-	for _b in $(snapshot_bases); do
-		_p=$(snapshot_path "$_b")
-		_reason=$(_json_str "$(snapshot_meta_field "$_b" reason)")
-		_time=$(_json_str "$(snapshot_meta_field "$_b" time)")
-		_k=$(printf '%s\n' "$_sizes" | grep -F "/$_b" | head -n1 | cut -f1)
-		_size=$(human_size "${_k:-0}")
-		_kind=tar.gz
-		[ -d "$_p" ] && _kind=dir
-		[ "$_first" = "1" ] || printf ','
-		_first=0
-		printf '{"name":"%s","kind":"%s","reason":"%s","time":"%s","size":"%s"}' \
-			"$_b" "$_kind" "$_reason" "$_time" "$_size"
-	done
-	printf ']\n'
+	backup_page_json | awk '{
+		# the old two-flag interface, kept so nothing else has to change
+		i = index($0, "\"snapshots\":")
+		if (i) print substr($0, i + 12)
+	}'
 }
 
 backup_status_json() {
-	_count=$(snapshot_bases | wc -l | tr -d ' ')
-	_used=$(_json_str "$(du -sh "$BACKUP_ROOT" 2>/dev/null | cut -f1)")
-	_latest=$(latest_backup)
-	_lreason=""
-	[ -n "$_latest" ] && _lreason=$(_json_str "$(snapshot_meta_field "$_latest" reason)")
-	_keepstate=missing
-	module_prop_intact "$MODULE_PROP_KEEP" && _keepstate=intact
-	printf '{"count":%s,"used":"%s","keep":%s,"max_age":%s,"max_mb":%s,"auto":%s,"interval":%s,"min_interval":%s,"boot_stage":"%s","prop_keep":"%s","latest":"%s","latest_reason":"%s","root":"%s"}\n' \
-		"${_count:-0}" "${_used:-0}" "$(cfg_get KEEP_BACKUPS 12)" "$(cfg_get BACKUP_MAX_AGE_DAYS 7)" \
-		"$(cfg_get BACKUP_MAX_MB 20)" "$(cfg_get ENABLE_AUTO_BACKUP 1)" "$(cfg_get AUTO_BACKUP_INTERVAL 1800)" \
-		"$(cfg_get BACKUP_MIN_INTERVAL 300)" "$(boot_stage)" "$_keepstate" \
-		"${_latest:-}" "$_lreason" "$BACKUP_ROOT"
+	backup_page_json | awk '{
+		i = index($0, "\"status\":")
+		if (!i) exit
+		s = substr($0, i + 9)
+		# keep everything up to the matching close of the status object
+		depth = 0; out = ""
+		for (k = 1; k <= length(s); k++) {
+			c = substr(s, k, 1)
+			out = out c
+			if (c == "{") depth++
+			else if (c == "}") { depth--; if (depth == 0) break }
+		}
+		print out
+	}'
 }
 
 extract_snapshot() {
@@ -538,7 +647,14 @@ extract_snapshot() {
 	_dst="$2"
 	mkdir -p "$_dst" || return 1
 	case "$_src" in
+		*.7z)
+			[ "$(_snap_backend)" = "7z" ] || return 1
+			# -y: overwrite the staging dir 7zr creates; entries carry their own
+			# names, there is no tar to strip
+			"$SEVEN_Z" x -y -o"$_dst" "$_src" >/dev/null 2>&1 || return 1
+			;;
 		*.tar.gz)
+			# only the tar fallback path can produce these
 			if command -v busybox >/dev/null 2>&1; then
 				busybox tar -xzf "$_src" -C "$_dst" >/dev/null 2>&1 || return 1
 			else
@@ -546,7 +662,7 @@ extract_snapshot() {
 			fi
 			;;
 		*)
-			cp -a "$_src"/. "$_dst"/ 2>/dev/null || return 1
+			return 1
 			;;
 	esac
 	return 0

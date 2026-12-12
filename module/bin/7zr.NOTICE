@@ -1,0 +1,13 @@
+7zr - the 7-Zip archive tool, aarch64 Android build.
+
+Version:  26.06 (7-Zip)
+Source:   7-Zip by Igor Pavlov - https://www.7-zip.org/
+Binary:   taken unmodified from the Termux package "7zip" (aarch64),
+          packed for Android's bionic libc. sha256 of this file:
+          6078b8059a9666b3bf5ddad955bf1d254125b8c49b1543f4c3659a32bfd86bd6
+License:  7-Zip is free software distributed under the GNU LGPL, with the
+          unRAR restriction. It is used here as a separate program: nesusfsm
+          invokes it and does not link against it. Full text:
+          https://www.7-zip.org/license.txt
+Replace:  any 7zr (or 7zz / 7za) built for aarch64 Android may be dropped in
+          as module/bin/7zr. nesusfsm --snapshot-doctor reports what it finds.
