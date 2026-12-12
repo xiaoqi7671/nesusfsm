@@ -123,7 +123,29 @@ end
 -- metadata only, for the WebUI list. never executes the script.
 if describe then
 	local body = read_file(script_path, 256 * 1024) or ""
-	local block = body:match("meta%s*{(.-)}") or ""
+
+	-- the block ends at the "}" that is not inside a quoted value: a name may
+	-- legitimately contain one, and a non-greedy match would cut the block
+	-- there and lose every field after it
+	local function meta_block(text)
+		local ms, me = text:find("meta%s*{")
+		if not ms then return "" end
+		local i, in_str = me + 1, false
+		while i <= #text do
+			local c = text:sub(i, i)
+			if in_str then
+				if c == "\\" then i = i + 1 elseif c == '"' then in_str = false end
+			elseif c == '"' then
+				in_str = true
+			elseif c == "}" then
+				return text:sub(me + 1, i - 1)
+			end
+			i = i + 1
+		end
+		return ""
+	end
+
+	local block = meta_block(body)
 	-- a value may hold an escaped quote, so scan for the closing one
 	local function field(k)
 		local _, ke = block:find(k .. "%s*=%s*")
