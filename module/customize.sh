@@ -91,8 +91,13 @@ _webui=missing
 [ -f "$MODPATH/webroot/index.html" ] && _webui=ok
 [ -f "$MODPATH/bin/lua-aarch64" ] && _lua=ok || _lua=MISSING
 ui_print "    scripts: $_bundled_n   lua: $_lua   webui: $_webui"
-[ "$_lua" = "MISSING" ] && ui_print "    [!] no Lua binary in this zip: nothing can run"
-[ "$_bundled_n" -eq 0 ] && ui_print "    [!] no scripts in this zip"
+# a payload without its runtime is not an install: say it and stop, instead of
+# leaving a device that looks updated and can do nothing
+if [ "$_lua" = "MISSING" ] || [ "$_bundled_n" -eq 0 ]; then
+	ui_print "    [!] this zip is incomplete - files are missing from it"
+	ui_print "    [!] install ABORTED; re-download the package and try again"
+	abort "incomplete payload" 2>/dev/null || exit 1
+fi
 
 # --- 2  data ---------------------------------------------------------------
 # always, whatever the user answers in phase 3. the stage lists are rebuilt from

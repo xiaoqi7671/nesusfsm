@@ -1,5 +1,27 @@
 # Changelog
 
+## [v2.2.2]
+
+Every round of "the new scripts did not arrive" was argued without a record of
+what is on the device. This version makes one.
+
+### Added
+
+- **`--diagnose [path]`**: writes one file with the module listing and version,
+  the payload verification, the three stage lists, the data directory, the exact
+  bytes and head of the JSON the WebUI receives, the install log and the last
+  payload check. Default path `/data/local/tmp/nesusfsm-diag.txt`
+- The script page's empty state now says where to send that file instead of
+  "No scripts yet", which reads like an empty install even when the payload is
+  fine
+
+### Changed
+
+- **An incomplete package aborts the install.** No Lua binary or no scripts in
+  the zip used to print a warning and continue, producing exactly the device
+  that "looks updated and does nothing". It now stops with
+  `install ABORTED; re-download the package`
+
 ## [v2.2.1]
 
 "You deleted the old scripts and they came back" was a real loop, not an

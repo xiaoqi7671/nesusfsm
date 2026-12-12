@@ -927,6 +927,49 @@ set_script_meta() {
 # 1.5.x or a user script from before 1.6.0. Neither may run any more, and the
 # shipped ones must not sit there looking loadable. Idempotent on purpose: it
 # runs on install and on every boot, so a half-finished upgrade heals itself.
+diagnose() {
+	# one command that answers "what is actually on this device", because every
+	# round of "the new scripts did not arrive" has been argued without it
+	_out="${1:-/data/local/tmp/nesusfsm-diag.txt}"
+	mkdir -p "$(dirname "$_out")" 2>/dev/null
+	{
+		echo "== nesusfsm diagnose $(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null) =="
+		echo "module   : $MODDIR ($(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null))"
+		echo "webui    : $MODDIR/webroot/index.html $([ -f "$MODDIR/webroot/index.html" ] && echo present || echo MISSING)"
+		echo "lua      : $MODDIR/bin/lua-aarch64 $([ -x "$MODDIR/bin/lua-aarch64" ] && echo executable || echo 'MISSING/not executable')"
+		echo "data     : $PERSISTENT_DIR"
+		echo
+		echo "-- module scripts --"
+		ls -l "$MODDIR/scripts" 2>&1 | sed 's/^/   /'
+		echo
+		echo "-- payload verify --"
+		verify_payload 2>&1 | sed 's/^/   /'
+		echo
+		echo "-- stage lists --"
+		for _l in "$POSTFS_SCRIPTS_FILE" "$BOOTCOMPLETED_SCRIPTS_FILE" "$CRON_SCRIPTS_FILE"; do
+			echo "   $(basename "$_l"):"
+			[ -f "$_l" ] && sed 's/^/      /' "$_l" || echo "      (missing)"
+		done
+		echo
+		echo "-- data dir --"
+		ls -l "$PERSISTENT_DIR" 2>&1 | sed 's/^/   /'
+		ls -l "$PERSISTENT_DIR/scripts" 2>&1 | sed 's/^/   /'
+		echo
+		echo "-- script inventory (what the WebUI gets) --"
+		_j=$(scripts_json 2>/dev/null)
+		echo "   bytes: $(printf '%s' "$_j" | wc -c | tr -d ' ')"
+		echo "   head : $(printf '%s' "$_j" | cut -c1-200)"
+		echo
+		echo "-- install log (last 40) --"
+		tail -n 40 "$STATE_DIR/install.log" 2>/dev/null | sed 's/^/   /'
+		echo
+		echo "-- payload_check --"
+		cat "$STATE_DIR/payload_check" 2>/dev/null | sed 's/^/   /'
+	} > "$_out" 2>&1
+	echo "[+] wrote $_out"
+	echo "[*] send that file: it says what is in the module, what is registered, and what the WebUI list contains"
+}
+
 verify_payload() {
 	# the payload's own manifest: name + md5 for every file this build shipped.
 	# version strings cannot answer "did the new script actually land" - a hot
@@ -1350,6 +1393,7 @@ show_help () {
 	printf " --install-log [n] \t\t\twhat the last install actually did (migration output)\n"
 	printf " --sync-module \t\t\tremove module scripts this build does not ship\n"
 	printf " --verify [--quiet] \t\t\tcheck every payload file against its md5\n"
+	printf " --diagnose [path] \t\t\tdump everything needed to debug an install\n"
 	printf " --review <file.lua> [--json] \t\tlist what a script is allowed to do, no execution\n"
 	printf " --approve <file.lua> \t\t\tapprove this exact content (bound to its md5)\n"
 	printf " --revoke <file.lua> \t\t\twithdraw an approval\n"
@@ -1403,6 +1447,7 @@ case "$1" in
 	--purge-legacy) shift; purge_legacy_scripts "${1:-}"; exit ;;
 	--sync-module) sync_module_scripts; exit ;;
 	--verify) shift; verify_payload "$@"; exit ;;
+	--diagnose) shift; diagnose "$1"; exit ;;
 	--meta) shift; show_meta "$1"; exit ;;
 	--set-config) shift; set_config "$1" "$2"; exit ;;
 	--set-script-meta) shift; set_script_meta "$1" "$2" "$3"; exit ;;

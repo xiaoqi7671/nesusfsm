@@ -59,7 +59,7 @@
     <string name="toggle_avc_spoof_desc">在 AVC 日志枚举中隐藏 su 域。</string>
     <string name="toggles_apply">应用</string>
     <!-- UserHub -->
-    <string name="userhub_empty">尚无脚本。点 + 新建一个，或者导入 .lua 文件。</string>
+    <string name="userhub_empty">没有找到脚本。如果自带的五个应该出现在这里，在 root 终端跑 <code>su -c 'nesusfsm --diagnose'</code>，把它写出的文件发出来。</string>
     <string name="userhub_stage_bootcompleted">启动完成</string>
     <string name="userhub_cron_label">日程安排</string>
     <string name="userhub_cron_off">不定时</string>

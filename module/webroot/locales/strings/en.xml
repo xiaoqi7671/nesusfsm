@@ -85,7 +85,7 @@
     <string name="toggle_avc_spoof_desc">Hides the su domain from AVC log enumeration.</string>
     <string name="toggles_apply">Apply</string>
     <!-- UserHub -->
-    <string name="userhub_empty">No scripts yet. Tap + to create one, or import a .lua file.</string>
+    <string name="userhub_empty">No scripts found. If the bundled ones should be here, run <code>su -c 'nesusfsm --diagnose'</code> and send the file it writes.</string>
     <string name="userhub_stage_postfs">post-fs-data</string>
     <string name="userhub_stage_bootcompleted">boot-completed</string>
     <string name="userhub_cron_label">Schedule</string>
