@@ -1,5 +1,34 @@
 # Changelog
 
+## [v2.2.0]
+
+The installer is rewritten around one rule: the payload is proven, not announced.
+Every previous attempt could only say "installed"; this one can say what is on
+disk, file by file, and refuses to call a half-copied payload a success.
+
+### Added
+
+- **`payload.md5`** ships in the module: name + md5 for every file the build
+  produced (config templates and `custom.css` excluded, they are consumed by the
+  install). `nesusfsm --verify [--quiet]` checks all of them and exits non-zero
+  on any stale or missing file
+- **`--verify --record`** writes the result to `.state/payload_check`; the boot
+  hook runs it, so `--status` gains `verified : ok <time> v2.2.0 ok=81 stale=0
+  missing=0` and a device can be diagnosed without guessing
+- **`--status` reports `bundled` and `payload`**: how many scripts this build
+  ships, how many are registered for `early` / `boot`, and the manifest size
+
+### Changed
+
+- **`customize.sh` rewritten as six numbered phases**: payload, data, configs,
+  system, handover, report. Nothing in the config phase can affect the data
+  phase, and the install prints the scripts it registered (with stage) before it
+  asks anything about configs. The prompt says out loud that it is about the
+  config files only
+- The `keep your configs` answer no longer leaves the install silent about
+  everything else: the payload list, the registered stages and the log path are
+  printed either way
+
 ## [v2.1.4]
 
 The installer decides about config files; it never decided about scripts. What it

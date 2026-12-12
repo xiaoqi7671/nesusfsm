@@ -177,6 +177,19 @@ package_module() {
 		printf '%s\n' "$(basename "$f")" >> "$BUILD_DIR/module/scripts.manifest"
 	done
 
+	# every file in the payload with its md5, so a device can answer "is the
+	# script that is running the script that was shipped" without trusting a
+	# version string (module.prop is rewritten at runtime and proves nothing)
+	(
+		cd "$BUILD_DIR/module"
+		# configs/ are consumed by the installer and custom.css moves into the
+		# config dir: neither is supposed to exist after a successful install,
+		# so neither belongs in the "should be on disk" manifest
+		find . -type f ! -name payload.md5 ! -name module.prop.baseline \
+			! -path './configs/*' ! -path './custom.css' \
+			-exec md5sum {} + | sed 's|\./||' | sort -k2
+	) > "$BUILD_DIR/module/payload.md5"
+
 	# GPL-3.0: the license text ships with the binary, not only in the repo
 	for doc in LICENSE NOTICE; do
 		[ -f "$SCRIPT_DIR/$doc" ] && cp "$SCRIPT_DIR/$doc" "$BUILD_DIR/module/$doc"

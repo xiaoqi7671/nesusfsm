@@ -927,6 +927,56 @@ set_script_meta() {
 # 1.5.x or a user script from before 1.6.0. Neither may run any more, and the
 # shipped ones must not sit there looking loadable. Idempotent on purpose: it
 # runs on install and on every boot, so a half-finished upgrade heals itself.
+verify_payload() {
+	# the payload's own manifest: name + md5 for every file this build shipped.
+	# version strings cannot answer "did the new script actually land" - a hot
+	# install merges, a failed one half-copies, and module.prop is rewritten at
+	# runtime anyway. hashes can.
+	_lst="$MODDIR/payload.md5"
+	_quiet=0
+	_record=0
+	for _a in "$@"; do
+		case "$_a" in
+			--quiet) _quiet=1 ;;
+			--record) _record=1 ;;
+		esac
+	done
+	[ -f "$_lst" ] || { echo "[!] no payload.md5 in this build: cannot verify"; return 1; }
+	_ok=0
+	_bad=0
+	_miss=0
+	while read -r _h _p; do
+		[ -n "$_h" ] || continue
+		_f="$MODDIR/$_p"
+		if [ ! -f "$_f" ]; then
+			[ "$_quiet" -eq 1 ] || echo "missing  $_p"
+			_miss=$((_miss + 1))
+			continue
+		fi
+		_c=$(md5sum "$_f" 2>/dev/null | cut -d' ' -f1)
+		if [ "$_c" = "$_h" ]; then
+			_ok=$((_ok + 1))
+		else
+			[ "$_quiet" -eq 1 ] || echo "stale    $_p"
+			_bad=$((_bad + 1))
+		fi
+	done < "$_lst"
+	if [ "$_bad" -eq 0 ] && [ "$_miss" -eq 0 ]; then
+		_res="ok"
+		echo "[+] payload verified: $_ok file(s) match this build"
+	else
+		_res="fail"
+		echo "[!] payload: $_ok ok, $_bad stale, $_miss missing"
+	fi
+	if [ "$_record" -eq 1 ]; then
+		mkdir -p "$STATE_DIR" 2>/dev/null
+		printf '%s %s %s ok=%s stale=%s missing=%s\n' "$_res" \
+			"$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null)" \
+			"$_ok" "$_bad" "$_miss" > "$STATE_DIR/payload_check" 2>/dev/null
+	fi
+	[ "$_res" = "ok" ]
+}
+
 sync_module_scripts() {
 	# the module's own scripts/ is part of the payload, not of the config: this
 	# build ships scripts.manifest, so anything of that shape on disk which is
@@ -1218,6 +1268,11 @@ show_status() {
 	echo "[*] bundled      : $_bund script(s), early=$_pf, boot=$_bc"
 	[ -f "$MODDIR/scripts.manifest" ] &&
 		echo "[*] payload      : $(wc -l < "$MODDIR/scripts.manifest" 2>/dev/null | tr -d ' ') in manifest"
+	if [ -f "$PERSISTENT_DIR/.state/payload_check" ]; then
+		echo "[*] verified     : $(cat "$PERSISTENT_DIR/.state/payload_check" 2>/dev/null)"
+	else
+		echo "[*] verified     : not yet (runs at boot, or: nesusfsm --verify)"
+	fi
 	echo "[*] status line  : every $(cfg_get STATUS_UPDATE_INTERVAL 600)s, blocked while boot_stage=early"
 }
 
@@ -1247,6 +1302,7 @@ show_help () {
 	printf " --caps-log [n] \t\t\tshow who changed which capabilities, newest last\n"
 	printf " --install-log [n] \t\t\twhat the last install actually did (migration output)\n"
 	printf " --sync-module \t\t\tremove module scripts this build does not ship\n"
+	printf " --verify [--quiet] \t\t\tcheck every payload file against its md5\n"
 	printf " --review <file.lua> [--json] \t\tlist what a script is allowed to do, no execution\n"
 	printf " --approve <file.lua> \t\t\tapprove this exact content (bound to its md5)\n"
 	printf " --revoke <file.lua> \t\t\twithdraw an approval\n"
@@ -1299,6 +1355,7 @@ case "$1" in
 	--migrate) purge_legacy_scripts; migrate_scripts; exit ;;
 	--purge-legacy) purge_legacy_scripts; exit ;;
 	--sync-module) sync_module_scripts; exit ;;
+	--verify) shift; verify_payload "$@"; exit ;;
 	--meta) shift; show_meta "$1"; exit ;;
 	--set-config) shift; set_config "$1" "$2"; exit ;;
 	--set-script-meta) shift; set_script_meta "$1" "$2" "$3"; exit ;;

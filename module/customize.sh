@@ -1,59 +1,103 @@
 #!/bin/sh
+# NeSuSFSM - NewSuSFSManager
+# installer (KernelSU / Magisk style: this file is sourced by the manager)
+#
+# The install is six phases, in this order, and every phase is allowed to say
+# what it did. Nothing in phase 3 can affect phase 2: the payload and the stage
+# lists are decided before the user is asked a single question about configs.
+#
+#   1  payload      what this zip carries, hashed, checked before anything runs
+#   2  data         script layout + stage lists, always, for every install
+#   3  configs      the 11 config files, first install or on request only
+#   4  system       ksu_susfs / kernel checks, baseline, permissions
+#   5  handover     hot install or "reboot", symlink, webui css
+#   6  report       what landed, what did not, where the log is
+#
+# The data directory is /data/adb/nesusfsm (user data). The module directory is
+# /data/adb/modules/nesusfsm (payload). A file is in exactly one of them.
 
 DEST_BIN_DIR=/data/adb/ksu/bin
 PERSISTENT_DIR=/data/adb/nesusfsm
+MODDIR_INSTALLED=/data/adb/modules/nesusfsm
 
 . "$MODPATH/utils.sh"
 
 banner "$MODPATH"
 
-ui_print "[%] customize.sh "
+STEP_TOTAL=6
+STEP=0
+step() {
+	STEP=$((STEP + 1))
+	ui_print "[$STEP/$STEP_TOTAL] $*"
+}
 
-# volume-key prompt, portable on purpose (mksh/ash have no process substitution)
+# volume keys, portable on purpose: mksh/ash have no process substitution.
 # detect_key_press [up|down] -> 0 only when that exact key was pressed
 detect_key_press() {
 	_want="${1:-up}"
-	timeout_seconds=6
-	key_log=/data/local/tmp/.nesusfsm_key
-	rm -f "$key_log"
+	_timeout=6
+	_log=/data/local/tmp/.nesusfsm_key
+	rm -f "$_log" 2>/dev/null
 
-	( timeout "$timeout_seconds" getevent -ql >"$key_log" 2>/dev/null ) &
-	key_pid=$!
+	( timeout "$_timeout" getevent -ql >"$_log" 2>/dev/null ) &
+	_key_pid=$!
 
-	waited=0
-	while [ "$waited" -lt $((timeout_seconds * 10)) ]; do
-		grep -q "KEY_VOLUME" "$key_log" 2>/dev/null && break
+	_waited=0
+	while [ "$_waited" -lt $((_timeout * 10)) ]; do
+		grep -q "KEY_VOLUME" "$_log" 2>/dev/null && break
 		sleep 0.1 2>/dev/null || sleep 1
-		waited=$((waited + 1))
+		_waited=$((_waited + 1))
 	done
 
-	kill "$key_pid" 2>/dev/null
-	wait "$key_pid" 2>/dev/null
+	kill "$_key_pid" 2>/dev/null
+	wait "$_key_pid" 2>/dev/null
 
-	key_line=$(grep -m1 "KEY_VOLUME" "$key_log" 2>/dev/null)
-	rm -f "$key_log"
+	_line=$(grep -m1 "KEY_VOLUME" "$_log" 2>/dev/null)
+	rm -f "$_log" 2>/dev/null
 
-	if [ -z "$key_line" ]; then
-		ui_print "[!] No key pressed within ${timeout_seconds}s"
+	if [ -z "$_line" ]; then
+		ui_print "    [!] no key pressed within ${_timeout}s"
 		return 1
 	fi
-
 	case "$_want" in
-		down) case "$key_line" in *KEY_VOLUMEDOWN*) return 0 ;; *) return 1 ;; esac ;;
-		*)    case "$key_line" in *KEY_VOLUMEUP*) return 0 ;; *) return 1 ;; esac ;;
+		down) case "$_line" in *KEY_VOLUMEDOWN*) return 0 ;; *) return 1 ;; esac ;;
+		*)    case "$_line" in *KEY_VOLUMEUP*) return 0 ;; *) return 1 ;; esac ;;
 	esac
 }
 
-# --- scripts the installer will not register on its own --------------------
-# a shipped script that declares needs = "config" writes config.txt or the
-# suspend lists: registering it changes the module's behaviour for good, and an
-# install nobody was watching is the wrong moment to make that choice. It stays
-# on disk and can be enabled in the UserHub; the volume key is the consent.
-# "is this a first install" has to be answered before --migrate runs, because
-# migrate creates $PERSISTENT_DIR and would make a fresh device look upgraded.
+# run a nesusfsm.sh subcommand against the payload, echo + log every line
+INSTALL_LOG="$PERSISTENT_DIR/.state/install.log"
+run_step() {
+	_msg="$*"
+	NESUSFSM_LIB="$MODPATH/utils.sh" NESUSFSM_SRC_DIR="$MODPATH" \
+	NESUSFSM_ALLOW_CONFIG_SCRIPTS="${ALLOW_CONFIG_SCRIPTS:-0}" \
+		sh "$MODPATH/nesusfsm.sh" "$@" 2>&1 | while IFS= read -r _l; do
+		ui_print "    $_l"
+		printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$_l" >> "$INSTALL_LOG" 2>/dev/null
+	done
+}
+
+# --- 1  payload ------------------------------------------------------------
+# answer "is this a first install" and "what does the zip carry" before any of
+# it runs: --migrate creates $PERSISTENT_DIR, which would otherwise make a
+# fresh device look like an upgrade
+step "payload"
 FIRST_INSTALL=false
 [ -d "$PERSISTENT_DIR" ] || FIRST_INSTALL=true
+mkdir -p "$PERSISTENT_DIR/.state" 2>/dev/null
+: >> "$INSTALL_LOG" 2>/dev/null
+_bundled_n=$(ls -1 "$MODPATH"/scripts/*.lua 2>/dev/null | wc -l | tr -d ' ')
+_webui=missing
+[ -f "$MODPATH/webroot/index.html" ] && _webui=ok
+[ -f "$MODPATH/bin/lua-aarch64" ] && _lua=ok || _lua=MISSING
+ui_print "    scripts: $_bundled_n   lua: $_lua   webui: $_webui"
+[ "$_lua" = "MISSING" ] && ui_print "    [!] no Lua binary in this zip: nothing can run"
+[ "$_bundled_n" -eq 0 ] && ui_print "    [!] no scripts in this zip"
 
+# --- 2  data ---------------------------------------------------------------
+# always, whatever the user answers in phase 3. the stage lists are rebuilt from
+# this package's own scripts, the old shell layout is parked in scripts/legacy
+step "scripts and stage lists"
 ALLOW_CONFIG_SCRIPTS=0
 CONFIG_SCRIPTS=""
 for _f in "$MODPATH"/scripts/*.lua; do
@@ -64,201 +108,164 @@ for _f in "$MODPATH"/scripts/*.lua; do
 	esac
 done
 
+# a shipped script that writes config is not registered behind the user's back:
+# registering it changes the module's behaviour for good, and an install nobody
+# watched is the wrong moment for that. the volume key is the consent
 if [ -n "$CONFIG_SCRIPTS" ]; then
-	ui_print "[!] these shipped scripts write your config:"
-	for _f in $CONFIG_SCRIPTS; do ui_print "    - $_f"; done
-	ui_print "[*] VOLUME UP within 6s : register them as well"
-	ui_print "[*] no press           : leave them out (the files stay, enable them in UserHub)"
+	ui_print "    [!] these shipped scripts write your config:"
+	for _f in $CONFIG_SCRIPTS; do ui_print "        - $_f"; done
+	ui_print "    VOLUME UP within 6s : register them"
+	ui_print "    no press            : leave them out (files stay, enable in UserHub)"
 	if detect_key_press up; then
 		ALLOW_CONFIG_SCRIPTS=1
-		ui_print "[+] they will be registered"
+		ui_print "    [+] registered"
 	else
-		ui_print "[*] they stay unregistered"
+		ui_print "    [*] left unregistered"
 	fi
 fi
 
-# Script layout comes FIRST, before a single file is seeded: whatever the old
-# version left in /data/adb/nesusfsm/scripts has to be gone (or parked in
-# legacy/) and the stage lists have to name the new files before the installer
-# starts copying defaults around. The library is taken from the freshly
-# unpacked module, not from the installed one, so this works on a clean device
-# and on a half-broken install alike.
-# the migration also lands in $PERSISTENT_DIR/.state/install.log: when a device
-# comes back saying "the old .sh are still there", that file is the answer to
-# what the installer actually did (and to what it did not)
-mkdir -p "$PERSISTENT_DIR/.state" 2>/dev/null
-INSTALL_LOG="$PERSISTENT_DIR/.state/install.log"
-: >> "$INSTALL_LOG" 2>/dev/null
-NESUSFSM_LIB="$MODPATH/utils.sh" NESUSFSM_SRC_DIR="$MODPATH" \
-NESUSFSM_ALLOW_CONFIG_SCRIPTS="$ALLOW_CONFIG_SCRIPTS" \
-	sh "$MODPATH/nesusfsm.sh" --migrate 2>&1 | while IFS= read -r l; do
-		ui_print "    $l"
-		printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$l" >> "$INSTALL_LOG" 2>/dev/null
-	done
+run_step --migrate
 
-# scripts are not part of the config question: this package's scripts are
-# installed and the stage lists are rebuilt from them whether the user kept the
-# config files or not. Printed, because "I kept my configs" is exactly the case
-# where someone expects nothing to have changed and cannot see the payload
-_script_n=0
-ui_print "[*] scripts in this package:"
+# the payload is not part of the config question: say it plainly, with the stage
+# each script was registered for, so "kept my configs" cannot be mistaken for
+# "nothing changed"
+ui_print "    registered scripts:"
 for _sf in "$MODPATH"/scripts/*.lua; do
 	[ -f "$_sf" ] || continue
-	_script_n=$((_script_n + 1))
 	_sb=$(basename "$_sf")
 	_stage=""
 	grep -qxF "bundled:$_sb" "$PERSISTENT_DIR/scripts_postfs.txt" 2>/dev/null && _stage="early"
 	grep -qxF "bundled:$_sb" "$PERSISTENT_DIR/scripts_bootcompleted.txt" 2>/dev/null &&
 		_stage="${_stage:+$_stage+}boot"
-	ui_print "    - $_sb${_stage:+  [$_stage]}"
+	ui_print "        - $_sb${_stage:+  [$_stage]}"
 done
-[ "$_script_n" -eq 0 ] && ui_print "[!] this package carries no scripts"
 
-# default is the safe one: an update must never abort or silently replace the
-# user's configs just because nobody was holding the phone
-CONFIGURE=false
-if $FIRST_INSTALL; then
-	# first install: there is nothing of the user's to keep, so the shipped
-	# defaults are seeded without asking
-	mkdir -p "$PERSISTENT_DIR"
-	CONFIGURE=true
-	ui_print "[*] First install: seeding default configs"
-elif [ -d "$PERSISTENT_DIR" ]; then
-	ui_print "[*] Existing configuration found in $PERSISTENT_DIR"
-	ui_print "[*] VOLUME DOWN within 6s : replace configs with the shipped defaults"
-	ui_print "[*] VOLUME UP / no press  : keep your configs (recommended)"
-	ui_print "[*] this question is about the config files only - the scripts in this"
-	ui_print "[*] package are installed and registered either way"
-	if detect_key_press down; then
-		ui_print "[*] Replace configs. Already backed up?"
-		ui_print "[*] VOLUME UP within 6s : yes, replace - anything else: keep"
-		if detect_key_press up; then
-			CONFIGURE=true
-		else
-			ui_print "[!] Not confirmed - keeping your configs"
-		fi
-	fi
-fi
-
+# --- 3  configs ------------------------------------------------------------
+# the only question this installer asks: the 11 config files. first install
+# seeds them, an upgrade keeps them unless the user says otherwise
+step "config files"
 CONFIG_DIR="$MODPATH/configs"
-
-# a package without templates must not take the rest of the install down with
-# it: seeding is skipped, the symlink / hot-install / sepolicy steps still run
 HAVE_SEEDS=true
 if [ ! -d "$CONFIG_DIR" ] || [ -z "$(ls -A "$CONFIG_DIR" 2>/dev/null)" ]; then
 	HAVE_SEEDS=false
-	ui_print "[!] no config templates in this package: skipping config seeding"
+	ui_print "    [!] this zip carries no config templates: nothing to seed"
 fi
 
 handle_files() {
-	src_dir="$1"
-	dst_dir="$2"
-	files="$3"
-	action="$4"
-	DIFFERENT=""
-	for file in $files; do
-		src="$src_dir/$file"
-		dst="$dst_dir/$file"
-		if [ ! -f "$dst" ]; then
-			mkdir -p "$dst_dir/$(dirname "$file")"
-			cp "$src" "$dst"
-			ui_print "[+] $file copied"
-		elif ! cmp -s "$src" "$dst"; then
-			DIFFERENT="$DIFFERENT $file"
+	_src_dir="$1"
+	_dst_dir="$2"
+	_files="$3"
+	_action="$4"
+	_different=""
+	for _file in $_files; do
+		_src="$_src_dir/$_file"
+		_dst="$_dst_dir/$_file"
+		if [ ! -f "$_dst" ]; then
+			mkdir -p "$_dst_dir/$(dirname "$_file")"
+			cp "$_src" "$_dst"
+			ui_print "    [+] $_file copied"
+		elif ! cmp -s "$_src" "$_dst"; then
+			_different="$_different $_file"
 		fi
 	done
-	if [ -n "$DIFFERENT" ]; then
-		ui_print "[*] Changed files:"
-		for file in $DIFFERENT; do
-			ui_print "    - $file"
-		done
-		ui_print "[*] VOLUME UP to $action, DOWN to keep"
-		if detect_key_press; then
-			for file in $DIFFERENT; do
-				mkdir -p "$dst_dir/$(dirname "$file")"
-				cp "$src_dir/$file" "$dst_dir/$file"
-				ui_print "[+] $file $action"
+	if [ -n "$_different" ]; then
+		ui_print "    changed:$_different"
+		ui_print "    VOLUME UP to $_action, anything else keeps yours"
+		if detect_key_press up; then
+			for _file in $_different; do
+				mkdir -p "$_dst_dir/$(dirname "$_file")"
+				cp "$_src_dir/$_file" "$_dst_dir/$_file"
+				ui_print "    [+] $_file $_action"
 			done
 		else
-			ui_print "[+] Kept existing files"
+			ui_print "    [*] kept yours"
 		fi
 	fi
 }
 
+CONFIGURE=false
+if $FIRST_INSTALL; then
+	mkdir -p "$PERSISTENT_DIR"
+	CONFIGURE=true
+	ui_print "    first install: seeding the shipped defaults"
+elif $HAVE_SEEDS; then
+	ui_print "    your config lives in $PERSISTENT_DIR"
+	ui_print "    VOLUME DOWN within 6s : replace it with the shipped defaults"
+	ui_print "    anything else         : keep it (recommended)"
+	if detect_key_press down; then
+		ui_print "    replace? VOLUME UP within 6s confirms"
+		if detect_key_press up; then
+			CONFIGURE=true
+		else
+			ui_print "    [!] not confirmed - keeping your configs"
+		fi
+	fi
+fi
+
 if $CONFIGURE && $HAVE_SEEDS; then
-	# the two stage lists are not seeded here: --migrate owns them, because it is
-	# the only place that knows which bundled scripts this build still has and
-	# which of them were left out by the volume-key gate. Seeding them from the
-	# package would put back exactly what the merge just removed.
+	# the two stage lists are not seeded here: --migrate owns them, and seeding
+	# them from the package would put back exactly what this install just decided
 	CONFIG_FILES=$(get_all_files "$CONFIG_DIR" | grep -v '^scripts/' |
 		grep -v '^scripts_postfs.txt$' | grep -v '^scripts_bootcompleted.txt$')
 	[ -n "$CONFIG_FILES" ] && handle_files "$CONFIG_DIR" "$PERSISTENT_DIR" "$CONFIG_FILES" "reset"
 fi
-
 rm -rf "$CONFIG_DIR"
 
-# no kernel-side work here, ever: this module only drives ksu_susfs
+# --- 4  system -------------------------------------------------------------
+step "kernel and helper"
 if check_susfs_tool; then
-	ui_print "[+] ksu_susfs found: $("$SUSFS_BIN" show version 2>/dev/null)"
+	ui_print "    [+] ksu_susfs: $("$SUSFS_BIN" show version 2>/dev/null)"
 else
-	ui_print "[!] ksu_susfs not found at $SUSFS_BIN"
-	ui_print "[!] this module does not download it: get the file yourself from your"
-	ui_print "[!] kernel / SUSFS build and place it at $SUSFS_BIN (chmod 755)"
+	ui_print "    [!] ksu_susfs not found at $SUSFS_BIN"
+	ui_print "    [!] this module never downloads it: place the binary yourself (chmod 755)"
 fi
-
 if check_kernel_susfs; then
-	ui_print "[+] Kernel reports CONFIG_KSU_SUSFS=y"
+	ui_print "    [+] kernel reports CONFIG_KSU_SUSFS=y"
 else
-	ui_print "[!] Could not confirm CONFIG_KSU_SUSFS in /proc/config.gz"
+	ui_print "    [!] could not confirm CONFIG_KSU_SUSFS in /proc/config.gz"
 fi
 
-# pristine module.prop kept for crash recovery: the live status line rewrites
-# module.prop, so a truncated one gets restored from this baseline
+# a truncated module.prop is how a crash loses the module name: keep a copy
 cp -f "$MODPATH/module.prop" "$MODPATH/module.prop.baseline" 2>/dev/null
-
 chmod 755 "$MODPATH/nesusfsm.sh" "$MODPATH/bin/lua-aarch64" 2>/dev/null
 chmod 644 "$MODPATH"/core/*.lua 2>/dev/null
 chmod 644 "$MODPATH/post-fs-data.sh" "$MODPATH/service.sh" "$MODPATH/uninstall.sh" 2>/dev/null
 
-# --- hot install ---------------------------------------------------------
-# This module owns no /system files, no system.prop, no initrc and no preinit:
-# everything it does is runtime work driven by ksu_susfs. An update can
-# therefore take over immediately instead of ending in a reboot. First install
-# keeps the reboot (nothing is running yet) and so does a MAJOR bump, the one
-# release step allowed to change configs, paths or the boot contract.
-OLD_MODULE_DIR=/data/adb/modules/nesusfsm
+# --- 5  handover -----------------------------------------------------------
+# this module owns no /system file, no system.prop, no initrc, no preinit: an
+# update can take over immediately. first install and a MAJOR bump keep the
+# reboot, because those are the steps allowed to change paths or the boot order
+step "handover"
 HOT_UPDATE=false
 HOT_UNKNOWN=""
 HOT_WHY=""
 old_ver=""
 new_ver=$(sed -n 's/^version=//p' "$MODPATH/module.prop" 2>/dev/null | head -n1)
 
-if [ -f "$OLD_MODULE_DIR/module.prop" ] && [ -d "$PERSISTENT_DIR" ]; then
-	old_ver=$(sed -n 's/^version=//p' "$OLD_MODULE_DIR/module.prop" 2>/dev/null | head -n1)
+if [ -f "$MODDIR_INSTALLED/module.prop" ] && [ -d "$PERSISTENT_DIR" ]; then
+	old_ver=$(sed -n 's/^version=//p' "$MODDIR_INSTALLED/module.prop" 2>/dev/null | head -n1)
 	old_major=${old_ver#v}
 	old_major=${old_major%%.*}
 	new_major=${new_ver#v}
 	new_major=${new_major%%.*}
 
 	if [ "$KSU_HAS_HOT_INSTALL" = "false" ]; then
-		HOT_WHY="this KernelSU has no hot install support"
+		HOT_WHY="this manager reports no hot install support"
 	elif [ -z "$old_major" ] || [ "$old_major" != "$new_major" ]; then
-		HOT_WHY="major change ($old_ver -> $new_ver) may touch configs or paths"
+		HOT_WHY="major change $old_ver -> $new_ver may move paths or the boot order"
 	else
-		# empty KSU_HAS_HOT_INSTALL means the manager said nothing (forks, old
-		# ksud). Asking is harmless there - an unsupported request is simply
-		# ignored and the update lands on the next boot - while refusing to ask
-		# is how "hot install stopped working" happens on those managers.
+		# an empty KSU_HAS_HOT_INSTALL means the manager said nothing (forks,
+		# older ksud). asking is harmless there and refusing to ask is exactly
+		# how "hot install stopped working" happens
 		HOT_UPDATE=true
 		[ -z "$KSU_HAS_HOT_INSTALL" ] && HOT_UNKNOWN=true
 	fi
 fi
 
-# anything that only a boot can apply disqualifies a hot install
-for part in system system.prop initrc preinit post-mount.sh; do
-	if [ -e "$MODPATH/$part" ]; then
+for _part in system system.prop initrc preinit post-mount.sh; do
+	if [ -e "$MODPATH/$_part" ]; then
 		HOT_UPDATE=false
-		HOT_WHY="the new version carries $part"
+		HOT_WHY="this version carries $_part"
 	fi
 done
 
@@ -267,39 +274,38 @@ if $HOT_UPDATE; then
 	export MODULE_HOT_INSTALL_REQUEST=true
 	export MODULE_HOT_RUN_SCRIPT=hotinstall.sh
 	if [ -n "$HOT_UNKNOWN" ]; then
-		ui_print "[+] hot install requested: $old_ver -> $new_ver"
-		ui_print "[*] if this manager has no hot install, the update applies on reboot"
+		ui_print "    [+] hot install requested: $old_ver -> $new_ver"
+		ui_print "        if this manager has no hot install, it applies on reboot"
 	else
-		ui_print "[+] hot install: $old_ver -> $new_ver, no reboot needed"
+		ui_print "    [+] hot install: $old_ver -> $new_ver, no reboot needed"
 	fi
-	ui_print "[*] your configs in $PERSISTENT_DIR stay untouched"
+	ui_print "    [*] your configs in $PERSISTENT_DIR are not touched"
 elif [ -n "$old_ver" ]; then
-	ui_print "[*] reboot to apply: $HOT_WHY"
-fi
-# --- end hot install ---
-
-if [ -d "$DEST_BIN_DIR" ]; then
-	ui_print "[+] creating symlink in $DEST_BIN_DIR"
-	ln -sf "/data/adb/modules/nesusfsm/nesusfsm.sh" "$DEST_BIN_DIR/nesusfsm"
+	ui_print "    [*] reboot to apply: $HOT_WHY"
 fi
 
-# what a shell-layout device should see: nothing left to run. Say the count out
-# loud instead of leaving it to be discovered in a file manager
+[ -d "$DEST_BIN_DIR" ] && ln -sf "$MODDIR_INSTALLED/nesusfsm.sh" "$DEST_BIN_DIR/nesusfsm" &&
+	ui_print "    [+] nesusfsm on PATH via $DEST_BIN_DIR"
+
+if [ ! -f "$PERSISTENT_DIR/.webui_config/custom.css" ]; then
+	mkdir -p "$PERSISTENT_DIR/.webui_config"
+	mv "$MODPATH/custom.css" "$PERSISTENT_DIR/.webui_config/custom.css" 2>/dev/null
+else
+	rm -f "$MODPATH/custom.css"
+fi
+
+# --- 6  report -------------------------------------------------------------
+step "report"
 _shell_left=0
 for _f in "$PERSISTENT_DIR"/scripts/*.sh "$PERSISTENT_DIR"/scripts/user/*.sh "$MODPATH"/scripts/*.sh; do
 	[ -f "$_f" ] && _shell_left=$((_shell_left + 1))
 done
 if [ "$_shell_left" -gt 0 ]; then
-	ui_print "[!] $_shell_left shell script(s) still on disk - see $INSTALL_LOG"
+	ui_print "    [!] $_shell_left shell script(s) still on disk - $INSTALL_LOG"
 else
-	ui_print "[*] no shell scripts left: the .lua layout is in place"
+	ui_print "    [*] no runnable shell scripts: the .lua layout is in place"
 fi
-
-if [ ! -d "$PERSISTENT_DIR/.webui_config" ] || [ ! -f "$PERSISTENT_DIR/.webui_config/custom.css" ]; then
-	mkdir -p "$PERSISTENT_DIR/.webui_config"
-	mv "$MODPATH/custom.css" "$PERSISTENT_DIR/.webui_config/custom.css"
-else
-	rm -f "$MODPATH/custom.css"
-fi
-
-# EOF
+_leg=$(ls -1 "$PERSISTENT_DIR"/scripts/legacy/*.sh 2>/dev/null | wc -l | tr -d ' ')
+[ "$_leg" -gt 0 ] && ui_print "    [*] $_leg old shell script(s) kept in scripts/legacy (never run)"
+ui_print "    install log: $INSTALL_LOG"
+ui_print "    check it later with: nesusfsm --status"
