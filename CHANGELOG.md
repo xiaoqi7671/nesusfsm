@@ -1,5 +1,30 @@
 # Changelog
 
+## [v2.1.3]
+
+The `.sh` files kept coming back because two things were feeding them back in:
+every snapshot carried a second copy, and restoring one put that copy on disk.
+
+### Fixed
+
+- **Snapshots no longer carry a shell script twice.** `scripts/` was copied whole,
+  so each snapshot held the 11 `nesusfsm_*.sh` in `legacy/` *and* a stray copy in
+  `scripts/` itself. The stray ones are dropped when the snapshot is written; the
+  bodies stay once, in `scripts/legacy/`
+- **A restore cannot undo the migration any more.** Whatever comes back as `.sh`
+  under `scripts/` or `scripts/user/` is moved to `scripts/legacy/` and named in
+  the output, even when the snapshot is from before the Lua layout
+- **The boot sweep runs before the settle delay** instead of two minutes into it,
+  so the layout is clean as soon as boot completes
+- **`--status` printed an empty reason next to the latest snapshot.** The reason
+  moved into the archive's `MANIFEST` in 2.1.0; the status line still read the old
+  sidecar file and showed `()`
+
+### Note
+
+On a device that already shows the strays, `su -c 'nesusfsm --purge-legacy'`
+clears them without waiting for a reboot or a reinstall.
+
 ## [v2.1.2]
 
 Two things the 2.1.x line got wrong in ways you could see: an install that left the

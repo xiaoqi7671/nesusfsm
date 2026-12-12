@@ -385,6 +385,14 @@ _snapshot_configs_body() {
 		[ -f "$_nob" ] || continue
 		rm -f "$_stage/scripts/${_nob#$PERSISTENT_DIR/scripts/}" 2>/dev/null
 	done
+	# a .sh in scripts/ or scripts/user/ cannot run any more (there is no shell
+	# runtime), and carrying a second copy of it into every snapshot is how a
+	# restore put the old layout back after the installer had just cleared it.
+	# the bodies that matter are kept once, in scripts/legacy
+	for _dead in "$_stage"/scripts/*.sh "$_stage"/scripts/user/*.sh; do
+		[ -f "$_dead" ] || continue
+		rm -f "$_dead" 2>/dev/null
+	done
 	for _opt in "$PERSISTENT_DIR"/scripts/user/*.lua; do
 		[ -f "$_opt" ] || continue
 		grep -qE 'backup[[:space:]]*=[[:space:]]*"off"' "$_opt" 2>/dev/null &&
@@ -571,6 +579,14 @@ _restore_body() {
 		[ -f "$_tmp/$_f" ] && { cp -f "$_tmp/$_f" "$PERSISTENT_DIR/$_f" 2>/dev/null && echo "[+] $_f"; }
 	done
 	[ -d "$_tmp/scripts" ] && { mkdir -p "$PERSISTENT_DIR/scripts"; cp -a "$_tmp/scripts/." "$PERSISTENT_DIR/scripts/" 2>/dev/null && echo "[+] scripts/"; }
+	# older snapshots can still contain the shell layout: whatever came back as
+	# a .sh goes straight to legacy/, so a restore never undoes the migration
+	for _dead in "$PERSISTENT_DIR"/scripts/*.sh "$PERSISTENT_DIR"/scripts/user/*.sh; do
+		[ -f "$_dead" ] || continue
+		mkdir -p "$PERSISTENT_DIR/scripts/legacy" 2>/dev/null
+		mv -f "$_dead" "$PERSISTENT_DIR/scripts/legacy/$(basename "$_dead")" 2>/dev/null &&
+			echo "[*] $(basename "$_dead") -> scripts/legacy (shell is not executed)"
+	done
 	[ -d "$_tmp/meta" ] && { mkdir -p "$PERSISTENT_DIR/meta"; cp -a "$_tmp/meta/." "$PERSISTENT_DIR/meta/" 2>/dev/null && echo "[+] meta/"; }
 	[ -d "$_tmp/crontabs" ] && { mkdir -p "$PERSISTENT_DIR/crontabs"; cp -a "$_tmp/crontabs/." "$PERSISTENT_DIR/crontabs/" 2>/dev/null && echo "[+] crontabs/"; }
 	[ -f "$_tmp/.webui_config/custom.css" ] && {

@@ -1169,7 +1169,7 @@ show_status() {
 	echo "[*] retention    : $(cfg_get KEEP_BACKUPS 12) snaps / $(cfg_get BACKUP_MAX_AGE_DAYS 7)d / $(cfg_get BACKUP_MAX_MB 20)MB"
 	echo "[*] backups      : $(snapshot_bases | wc -l) snapshots"
 	_latest=$(latest_backup)
-	[ -n "$_latest" ] && echo "[*] latest       : $_latest ($(sed -n 's/^reason=//p' "$BACKUP_ROOT/$_latest.meta" 2>/dev/null))"
+	[ -n "$_latest" ] && echo "[*] latest       : $_latest ($(snapshot_meta_field "$_latest" reason))"
 	_keepver=$(sed -n 's/^versionCode=//p' "$MODULE_PROP_KEEP" 2>/dev/null | head -n1)
 	echo "[*] prop keep    : $(module_prop_intact "$MODULE_PROP_KEEP" && echo "intact (versionCode ${_keepver:-?})" || echo "missing")"
 	echo "[*] boot stage   : $(boot_stage)"
