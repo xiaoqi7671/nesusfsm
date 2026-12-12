@@ -107,6 +107,8 @@ async function listScripts() {
         scratch: (s.meta && s.meta.scratch) || 'run',
         tags: ((s.meta && s.meta.tags) || '').split(',').map(t => t.trim()).filter(Boolean),
         mtime: Number(s.mtime) || 0,
+        caps: s.caps || '',
+        needs: (s.meta && s.meta.needs) || '',
     }));
 
     const statesFor = (flag) => {
@@ -425,21 +427,51 @@ async function applyStageState(switchEl, itemEl, name, stageFile, state) {
  * @param {object} script
  */
 async function runScriptCard(script) {
-    if (script.scope === 'bundled' || script.approved) {
-        return runNesusfsm('--run-script', script.path);
+    // importing is not trusting, and approving is not allowing: the file needs
+    // its own approval, and the capability groups it declares need to be on
+    if (script.scope !== 'bundled' && !script.approved) {
+        const review = await exec(`sh ${moduleDirectory}/nesusfsm.sh --review "${script.path}"`);
+        const text = (review.stdout || '') + (review.stderr || '');
+        const approved = await new Promise((resolve) => {
+            showReviewDialog(script, text || getString('userhub_review_failed'), async () => {
+                const res = await exec(`sh ${moduleDirectory}/nesusfsm.sh --approve "${script.path}"`);
+                if (res.errno !== 0) {
+                    showPrompt(getString('userhub_approve_failed'), false);
+                    resolve(false);
+                    return;
+                }
+                script.approved = true;
+                markScriptsDirty();
+                resolve(true);
+            }, () => resolve(false));
+        });
+        if (!approved) return;
     }
 
+    if (!(await ensureCaps(script))) return;
+    return runNesusfsm('--run-script', script.path);
+}
+
+/**
+ * Ask before handing a script the capability groups it says it cannot run
+ * without. Declaring a need is not a grant: the user confirms, and the same
+ * report that explains what the script does is shown with it.
+ * @param {object} script
+ * @returns {Promise<boolean>} true when nothing was missing or the user agreed
+ */
+async function ensureCaps(script) {
+    const missing = missingCaps(script);
+    if (!missing.length) return true;
+
     const review = await exec(`sh ${moduleDirectory}/nesusfsm.sh --review "${script.path}"`);
-    const text = (review.stdout || '') + (review.stderr || '');
-    showReviewDialog(script, text || getString('userhub_review_failed'), async () => {
-        const ok = await exec(`sh ${moduleDirectory}/nesusfsm.sh --approve "${script.path}"`);
-        if (ok.errno !== 0) {
-            showPrompt(getString('userhub_approve_failed'), false);
-            return;
-        }
-        script.approved = true;
-        markScriptsDirty();
-        runNesusfsm('--run-script', script.path);
+    const report = getString('caps_consent', missing.join(', ')) + '\n\n' + ((review.stdout || '') + (review.stderr || ''));
+    return new Promise((resolve) => {
+        showReviewDialog(script, report, async () => {
+            const ok = await setScriptCaps(script.name, capsOf(script).concat(missing));
+            if (!ok) showPrompt(getString('global_save_fail'), false);
+            markScriptsDirty();
+            resolve(ok);
+        }, () => resolve(false));
     });
 }
 
@@ -450,7 +482,7 @@ async function runScriptCard(script) {
  * @param {string} report
  * @param {Function} onConfirm
  */
-function showReviewDialog(script, report, onConfirm) {
+function showReviewDialog(script, report, onConfirm, onCancel) {
     const overlay = document.createElement('div');
     overlay.className = 'review-overlay';
     overlay.innerHTML = `
@@ -464,7 +496,10 @@ function showReviewDialog(script, report, onConfirm) {
             </div>
         </div>`;
     overlay.querySelector('.review-body').textContent = report;
-    overlay.querySelector('.review-cancel').onclick = () => overlay.remove();
+    overlay.querySelector('.review-cancel').onclick = () => {
+        overlay.remove();
+        if (onCancel) onCancel();
+    };
     overlay.querySelector('.review-ok').onclick = () => {
         overlay.remove();
         onConfirm();
@@ -492,6 +527,7 @@ function buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastR
                 <h2>${displayTitle}</h2>
                 ${title ? `<span class="script-filename">${name}</span>` : ''}
                 ${(script.scope !== 'bundled' && !script.approved) ? `<span class="script-untrusted">${getString('userhub_unapproved')}</span>` : ''}
+                ${missingCaps(script).length ? `<span class="script-untrusted">${getString('userhub_missing_caps', missingCaps(script).join(', '))}</span>` : ''}
             </div>
         </div>
         ${(author || desc) ? `
@@ -786,6 +822,22 @@ function openScriptInfo(script) {
     descEl.value = script.desc || '';
     tagsEl.value = (script.tags || []).join(', ');
     scratchEl.value = script.scratch || 'run';
+
+    const haveCaps = capsOf(script);
+    const capSwitches = {};
+    CAP_KEYS.forEach(key => {
+        const el = document.getElementById(`cap-${key}`);
+        capSwitches[key] = el;
+        el.selected = haveCaps.includes(key);
+    });
+
+    // what the author declared, and what that means right now
+    const needs = String(script.needs || '').split(',').filter(Boolean);
+    const needsHint = document.getElementById('caps-needs-hint');
+    needsHint.textContent = needs.length
+        ? getString('caps_needs', needs.join(', '))
+        : getString('caps_no_needs');
+
     dialog.show();
 
     document.getElementById('script-info-cancel').onclick = () => dialog.close();
@@ -806,12 +858,16 @@ function openScriptInfo(script) {
             scratch: script.scratch || 'run',
         };
 
+        const capsWanted = ['read'].concat(CAP_KEYS.filter(k => capSwitches[k].selected));
+        const capsChanged = capsWanted.join(',') !== ['read'].concat(haveCaps.filter(c => CAP_KEYS.includes(c))).join(',');
+
         dialog.close();
         let ok = true;
         for (const key of Object.keys(wanted)) {
             if (String(current[key]) === String(wanted[key])) continue;
             if (!(await setScriptMeta(script.name, key, wanted[key]))) ok = false;
         }
+        if (capsChanged && !(await setScriptCaps(script.name, capsWanted))) ok = false;
         if (ok) {
             showPrompt(getString('global_saved', script.name));
         } else {
@@ -874,6 +930,42 @@ async function deleteScript(name) {
 /** Escape a value for a Lua double-quoted string (the template is code). */
 function luaEsc(value) {
     return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n\t]+/g, ' ');
+}
+
+/**
+ * Allow or revoke capability groups for one script.
+ * @param {string} name
+ * @param {string[]} caps
+ * @returns {Promise<boolean>}
+ */
+function setScriptCaps(name, caps) {
+    return new Promise((resolve) => {
+        const child = spawn("sh", [`${moduleDirectory}/nesusfsm.sh`, "--set-script-caps", `${scriptsDir}/user/${name}`, caps.join(',')]);
+        child.on('exit', (code) => resolve(code === 0));
+        child.on('error', () => resolve(false));
+    });
+}
+
+/** Capability groups the user can switch, in display order. */
+const CAP_KEYS = ['kernel', 'config', 'files'];
+
+/**
+ * @param {object} script
+ * @returns {string[]} capabilities this script is allowed to use right now
+ */
+function capsOf(script) {
+    return String(script.caps || '').split(',').filter(Boolean);
+}
+
+/**
+ * Capabilities the script says it cannot work without but that are switched
+ * off. A non-empty result means it will refuse to run.
+ * @param {object} script
+ * @returns {string[]}
+ */
+function missingCaps(script) {
+    const have = capsOf(script);
+    return String(script.needs || '').split(',').filter(Boolean).filter(c => !have.includes(c));
 }
 
 async function createScript() {
@@ -951,8 +1043,27 @@ async function importScript() {
     // importing is not trusting: show what the file can do and let the user
     // decide. cancelling keeps the file, it just never runs.
     const review = await exec(`sh ${moduleDirectory}/nesusfsm.sh --review "${dest}"`);
-    showReviewDialog({ name }, (review.stdout || '') + (review.stderr || ''), async () => {
-        await exec(`sh ${moduleDirectory}/nesusfsm.sh --approve "${dest}"`);
+    const imported = { name, path: dest, scope: 'user', approved: false, caps: 'read,kernel', needs: '' };
+    showReviewDialog(imported, (review.stdout || '') + (review.stderr || ''), async () => {
+        const res = await exec(`sh ${moduleDirectory}/nesusfsm.sh --approve "${dest}"`);
+        if (res.errno !== 0) {
+            showPrompt(getString('userhub_approve_failed'), false);
+            return;
+        }
+        imported.approved = true;
+        // the imported file may declare needs of its own: ask now, not on the
+        // first boot where the failure would look like a broken script
+        const list = await exec(`sh ${moduleDirectory}/nesusfsm.sh --scripts-json`);
+        try {
+            const found = JSON.parse(list.stdout || '[]').find(x => x.file === name);
+            if (found) {
+                imported.caps = found.caps || 'read,kernel';
+                imported.needs = (found.meta && found.meta.needs) || '';
+                await ensureCaps(imported);
+            }
+        } catch (err) {
+            console.warn('could not read the imported script metadata:', err);
+        }
         deferredRefresh();
     });
 }

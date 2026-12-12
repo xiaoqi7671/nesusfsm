@@ -260,6 +260,21 @@
                         <option value="persist" data-i18n="meta_scratch_persist"></option>
                     </select>
                     <p class="meta-field-hint" data-i18n="meta_scratch_hint"></p>
+
+                    <label class="meta-field-label" data-i18n="caps_title"></label>
+                    <div class="caps-row">
+                        <span data-i18n="cap_kernel"></span>
+                        <md-switch icons id="cap-kernel"></md-switch>
+                    </div>
+                    <div class="caps-row">
+                        <span data-i18n="cap_config"></span>
+                        <md-switch icons id="cap-config"></md-switch>
+                    </div>
+                    <div class="caps-row">
+                        <span data-i18n="cap_files"></span>
+                        <md-switch icons id="cap-files"></md-switch>
+                    </div>
+                    <p class="meta-field-hint" id="caps-needs-hint"></p>
                 </div>
             </div>
             <div slot="actions">

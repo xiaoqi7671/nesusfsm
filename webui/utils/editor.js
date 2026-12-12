@@ -3,6 +3,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { EditorView, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
 import { StreamLanguage, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { shell } from '@codemirror/legacy-modes/mode/shell';
+import { lua } from '@codemirror/legacy-modes/mode/lua';
 import { tags as t } from '@lezer/highlight';
 
 import { updateUIVisibility } from './util.js';
@@ -18,6 +19,7 @@ const lineWrapping = new Compartment();
 const language = new Compartment();
 
 const shellLanguage = StreamLanguage.define(shell);
+const luaLanguage = StreamLanguage.define(lua);
 
 const materialHighlightStyle = HighlightStyle.define([
     { tag: t.comment, color: 'var(--md-sys-color-outline)', fontStyle: 'italic' },
@@ -30,8 +32,15 @@ const materialHighlightStyle = HighlightStyle.define([
     { tag: t.meta, color: 'var(--md-sys-color-outline)' },
 ]);
 
-function languageForFile() {
-    return shellLanguage;
+/**
+ * Highlight mode for the file being edited. The config editors are all plain
+ * key=value or one-per-line, the shell mode is the closest of the two for
+ * those; a script is Lua and has to be highlighted as Lua.
+ * @param {string} name file name shown in the editor
+ * @returns {object} CodeMirror language extension
+ */
+function languageForFile(name) {
+    return String(name || '').toLowerCase().endsWith('.lua') ? luaLanguage : shellLanguage;
 }
 
 const editorTheme = EditorView.theme({

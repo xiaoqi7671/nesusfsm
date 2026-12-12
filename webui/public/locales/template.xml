@@ -159,4 +159,12 @@
     <string name="meta_scratch_persist">Keep it across runs and reboots</string>
     <string name="meta_scratch_hint">Only the script author decides this: the script declares it, the approval screen shows it.</string>
     <string name="more_scripts">Scripts</string>
+    <string name="caps_title">What this script may do</string>
+    <string name="cap_kernel">Change the kernel state (ksu_susfs)</string>
+    <string name="cap_config">Write your config files</string>
+    <string name="cap_files">Delete files in shared storage</string>
+    <string name="caps_needs">The author declared it needs: %s</string>
+    <string name="caps_no_needs">The author declared no requirement; read-only is always allowed.</string>
+    <string name="caps_consent">The author says this script cannot work without: %s. Allow it for this script?</string>
+    <string name="userhub_missing_caps">needs %s</string>
 </resources>

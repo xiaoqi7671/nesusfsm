@@ -1,7 +1,7 @@
 /**
  * Lazy entry point for the CodeMirror editor.
  *
- * The editor pulls in @codemirror/*, @lezer/* and the shell highlight mode —
+ * The editor pulls in @codemirror/*, @lezer/* and two legacy highlight modes —
  * roughly a third of the bundle — but most sessions never open it. Importing
  * this shim instead of editor.js directly lets the bundler emit the editor as
  * a separate chunk that is fetched the first time a file is actually edited.

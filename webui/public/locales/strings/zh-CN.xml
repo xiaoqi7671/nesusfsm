@@ -187,4 +187,12 @@
     <string name="meta_scratch_persist">跨次、跨重启保留</string>
     <string name="meta_scratch_hint">只有脚本作者能决定：脚本自己声明，授权界面会显示。</string>
     <string name="more_scripts">脚本</string>
+    <string name="caps_title">允许这个脚本做什么</string>
+    <string name="cap_kernel">改动内核状态（ksu_susfs）</string>
+    <string name="cap_config">写入你的配置文件</string>
+    <string name="cap_files">删除共享存储里的文件</string>
+    <string name="caps_needs">作者声明它需要：%s</string>
+    <string name="caps_no_needs">作者没有声明需要什么；只读永远允许。</string>
+    <string name="caps_consent">作者声明这个脚本没有这些就没法工作：%s。为它打开吗？</string>
+    <string name="userhub_missing_caps">缺少 %s</string>
 </resources>

@@ -31,6 +31,8 @@ main()
 | `desc` | 一行说明。**这就是你授权前要看的东西** |
 | `tags` | 逗号分隔，供 UserHub 的标签筛选使用 |
 | `scratch` | `"persist"` 表示这个脚本的私有草稿区跨次保留；不写就是每轮清空 |
+| `needs` | 这个脚本“没有就没法工作”的能力组：`kernel`、`config`、`files`。只是请求，不是授权，放不放是用户的决定 |
+| `backup` | 写 `"off"` 表示这个脚本不进快照。只有确实不该被保护时才写；审查界面会显示这一点 |
 | `core` | 这个脚本能接受的最老 core，写法与 `require_core` 相同 |
 | `stage` | 自由文本提示，仅供阅读：真正在哪个阶段运行由注册表决定，不由脚本决定 |
 
@@ -49,7 +51,7 @@ main()
 | `hide_path` / `hide_path_loop` / `hide_map` / `kstat` / `kstat_static` / `open_redirect` / `set_uname` / `hide_mnts` / `enable_log` / `avc_spoof` | 上面那些调用的具名包装 | 只动内核 |
 | `set_cmdline_text(text)` | 暂存文本，再交给 `set_cmdline_or_bootconfig` | 只动内核 |
 | `read` / `exists` / `list` / `find` / `prop` / `kmi` | 只读查询 | 什么都不动 |
-| `remove(path)` | 删文件，**只允许** `/storage`、`/sdcard`、`/data/media`、`/data/local/tmp`、`/dev` | 共享存储 |
+| `remove(path)` | 删文件，**只允许** `/storage`、`/sdcard`、`/data/media`、`/data/local/tmp` | 共享存储 |
 | `save` / `recall` / `files` | 这个脚本的私有草稿区 | `scripts/scratch/priv/...` |
 | `publish` / `fetch` / `shared_files` | 整轮共享的草稿区 | `scripts/scratch/shared` |
 | `util.*` | `trim`、`split`、`join`、`read_lines`、`write_lines` 等 | 什么都不动 |
@@ -85,6 +87,24 @@ main()
 没有管道、没有 `|`、没有反引号、没有通配符展开。要解析文本就 `read` 回来
 再用 `string.gmatch`。
 
+## 允许这个脚本做什么
+
+四组能力。只读那组永远允许；另外三组是**用户**的开关，逐脚本，位置在 UserHub 的齿轮里：
+
+| 组 | 覆盖 | 默认 |
+| --- | --- | --- |
+| 只读 | `read`、`exists`、`list`、`find`、`prop`、`kmi`、`get`、`util.*`、`log` | 永远开，不是开关 |
+| 内核 | `apply`、`hide_*`、`kstat`、`set_uname`、`hide_mnts`、`enable_log`、`avc_spoof`、`set_cmdline_text` | 开 |
+| 配置 | `set`、`add`、`add_many`（重启后仍然生效的写入） | **关** |
+| 文件 | `remove` | **关** |
+
+`meta{ needs = "kernel,config" }` 是作者在说“我没有这些跑不了”。它不授权任何东西：
+放不放是用户点的，沙箱执行的也正是用户点的那个结果。脚本声明了需要、但用户没允许，
+就在**第一行之前**被拒绝——跑一半比不跑更糟——错误信息会指名缺哪一组。
+
+导入一个声明了 needs 的脚本会多一次确认，附的还是同一份审查报告。把某一组重新关掉，
+走的也是这个对话框。
+
 ## 授权
 
 用户脚本在你授权这个文件之前不会运行。UserHub 会先给你静态审查结果——
@@ -106,6 +126,16 @@ scratch，授权保留，因为代码一个字节都没变。
 目录名取自脚本 ID，不取自脚本内容；`scripts/` 以外没有任何地方可写。
 生命周期是**作者**的决定：只有写脚本的人知道它往那里存什么。没有用户开关，
 审查界面会告诉你作者声明了什么。
+
+## 快照
+
+一份快照包含配置文件、`meta/`、你的脚本和两块草稿区——这个模块在设备上留下的东西
+全在里面。两个写明的例外：把数据文件改名成 `*.nobak`，或者在脚本的 `meta{}` 里
+声明 `backup = "off"`。后者会出现在审查报告里，因为“这个脚本不受保护”是用户该在
+授权前就看到的事，而不是恢复之后才发现。
+
+恢复会把同一批文件放回去。授权表和能力开关存在 `.state` 里，**不**在快照中：
+恢复之后它们保持现在的样子，不是当时的。
 
 ## 阶段与预算
 

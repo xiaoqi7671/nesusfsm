@@ -33,6 +33,8 @@ main()
 | `desc` | one line: what the script does. It is what you read before approving |
 | `tags` | comma separated, used by the tag filter in the UserHub |
 | `scratch` | `"persist"` keeps this script's private scratch area across runs; anything else wipes it every run |
+| `needs` | capability groups this script cannot work without: `kernel`, `config`, `files`. A request, never a grant — the user allows them |
+| `backup` | `"off"` keeps this script out of the snapshots. Say it only if the file must not be protected; the review screen shows it |
 | `core` | the oldest core this script works with, same form as `require_core` |
 | `stage` | free-form hint, informational only: the stage comes from the registry, not from the script |
 
@@ -52,7 +54,7 @@ approval you already gave.
 | `hide_path` / `hide_path_loop` / `hide_map` / `kstat` / `kstat_static` / `open_redirect` / `set_uname` / `hide_mnts` / `enable_log` / `avc_spoof` | named wrappers for the calls above | kernel only |
 | `set_cmdline_text(text)` | stage text, then hand it to `set_cmdline_or_bootconfig` | kernel only |
 | `read` / `exists` / `list` / `find` / `prop` / `kmi` | read-only lookups | nothing |
-| `remove(path)` | delete, **only** under `/storage`, `/sdcard`, `/data/media`, `/data/local/tmp`, `/dev` | shared storage |
+| `remove(path)` | delete, **only** under `/storage`, `/sdcard`, `/data/media`, `/data/local/tmp` | shared storage |
 | `save` / `recall` / `files` | this script's private scratch | `scripts/scratch/priv/...` |
 | `publish` / `fetch` / `shared_files` | scratch shared by the whole run | `scripts/scratch/shared` |
 | `util.*` | `trim`, `split`, `join`, `read_lines`, `write_lines`, … | nothing |
@@ -91,6 +93,28 @@ Everything you know from shell is *almost* here, but not quite:
 There is no shell pipeline, no `|`, no backticks, no globbing. If you need to
 parse something, read it and use `string.gmatch`.
 
+## What a script is allowed to do
+
+Four capability groups. Read-only calls are always allowed; the other three are
+switches the **user** owns, per script, behind the gear button in the UserHub:
+
+| Group | Covers | Default |
+| --- | --- | --- |
+| read | `read`, `exists`, `list`, `find`, `prop`, `kmi`, `get`, `util.*`, `log` | always on, not a switch |
+| kernel | `apply`, `hide_*`, `kstat`, `set_uname`, `hide_mnts`, `enable_log`, `avc_spoof`, `set_cmdline_text` | on |
+| config | `set`, `add`, `add_many` (writes that survive a reboot) | **off** |
+| files | `remove` | **off** |
+
+`meta{ needs = "kernel,config" }` is the author saying "I cannot work without
+these". It does not hand anything over: the user allows it, and the same
+allowance is what the sandbox enforces. A script that declares a need the user
+has not allowed is refused **before** its first line runs — half a script is
+worse than none — and the error names the missing group.
+
+Importing a script that declares needs shows one more confirmation, with the
+same review report you would see anyway. Turning a group back off is the same
+dialog.
+
 ## Approval
 
 A user script does not run until you approve that exact file. The UserHub shows
@@ -117,6 +141,19 @@ nothing outside `scripts/` is writable. The lifetime is the **author's** decisio
 the person writing the script is the only one who knows what it stores there.
 There is no user-facing switch for it, and the review screen shows what the
 script declared before you approve it.
+
+## Snapshots
+
+A snapshot holds the config files, `meta/`, your scripts and both scratch areas
+— everything this module keeps on the device. Two documented ways out: rename a
+data file to `*.nobak`, or declare `backup = "off"` in a script's `meta{}`. The
+second one is shown in the review report, because a script that is not protected
+is a decision the user should see before approving it, not a surprise after a
+restore.
+
+Restoring puts those same files back. The approval list and the capability
+switches live in `.state` and are **not** part of a snapshot: after a restore
+they stay as they are now, not as they were then.
 
 ## Stages and budgets
 
