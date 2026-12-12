@@ -11,7 +11,11 @@ else
 	SOURCE_PATH="/proc/cmdline"
 fi
 
-OUTPUT_FILE="/data/adb/nesusfsm/tmp_cmdline_or_bootconfig.txt"
+# temporaries live on tmpfs: a killed script must not leave files in the
+# config dir, which belongs to you
+TMP_DIR=/dev
+[ -w "$TMP_DIR" ] || TMP_DIR=/data/local/tmp
+OUTPUT_FILE="$TMP_DIR/tmp_cmdline.txt"
 
 cat "$SOURCE_PATH" > "$OUTPUT_FILE"
 

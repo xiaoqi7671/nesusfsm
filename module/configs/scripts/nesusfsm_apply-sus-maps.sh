@@ -5,7 +5,11 @@
 
 PATH=/data/adb/ksu/bin:/data/data/com.termux/files/usr/bin:$PATH
 
-LIST_FILE="/data/adb/nesusfsm/tmp_sus_maps.txt"
+# temporaries live on tmpfs: a killed script must not leave files in the
+# config dir, which belongs to you
+TMP_DIR=/dev
+[ -w "$TMP_DIR" ] || TMP_DIR=/data/local/tmp
+LIST_FILE="$TMP_DIR/tmp_maps.txt"
 
 : > "$LIST_FILE"
 

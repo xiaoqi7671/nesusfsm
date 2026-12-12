@@ -35,6 +35,11 @@ for arg in "$@"; do
 	esac
 done
 
+# static gate: nothing but the CLI and the installer may write the config dir
+if [ -x "${SCRIPT_DIR}/tools/check-config-writes.sh" ]; then
+	"${SCRIPT_DIR}/tools/check-config-writes.sh" || exit 1
+fi
+
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'

@@ -1,5 +1,24 @@
 # Changelog
 
+## [v1.5.2]
+
+### Added
+
+- **`tools/check-config-writes.sh`**: a static check that answers "does this
+  shell script write into `/data/adb/nesusfsm`?". Only `nesusfsm.sh`, `utils.sh`,
+  `customize.sh` and `uninstall.sh` are allowed to; every other script must hand
+  a `.txt` list to the CLI. It resolves per-file variables, ignores `>/dev/null`
+  and `2>&1`, and flags `>`, `>>`, `sed -i`, `cp`, `mv`, `rm`, `tee`, `truncate`,
+  `touch`, `dd` against the config dir. `local-build.sh` runs it before
+  packaging and refuses to build on a violation
+
+### Changed
+
+- **the bundled scripts keep their temporaries on tmpfs** (`/dev`, falling back
+  to `/data/local/tmp`) instead of writing `tmp_*.txt` straight into
+  `/data/adb/nesusfsm`. Seven of them did, and a script killed mid-run left those
+  files in the config dir forever — the checker above flags exactly that
+
 ## [v1.5.1]
 
 ### Fixed

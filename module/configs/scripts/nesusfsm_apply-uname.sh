@@ -5,7 +5,11 @@
 
 PATH=/data/adb/ksu/bin:/data/data/com.termux/files/usr/bin:$PATH
 
-CONF_FILE="/data/adb/nesusfsm/tmp_uname.txt"
+# temporaries live on tmpfs: a killed script must not leave files in the
+# config dir, which belongs to you
+TMP_DIR=/dev
+[ -w "$TMP_DIR" ] || TMP_DIR=/data/local/tmp
+CONF_FILE="$TMP_DIR/tmp_uname.txt"
 
 base_ver=$(cat /proc/version | awk '{print $3}' | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+')
 build_info="#1 SMP PREEMPT $(getprop ro.build.date | tr -s ' ')"
