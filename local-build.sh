@@ -167,6 +167,16 @@ package_module() {
 	mkdir -p "$BUILD_DIR/module"
 	cp -r "$MODULE_DIR"/. "$BUILD_DIR/module/"
 
+	# the payload list: what this build considers the whole of module/scripts.
+	# Anything of that shape found on a device which is not on this list is a
+	# leftover from an older install (a hot install merges instead of replacing)
+	# and gets removed by `--sync-module` at boot and after a hot install
+	: > "$BUILD_DIR/module/scripts.manifest"
+	for f in "$MODULE_DIR"/scripts/*; do
+		[ -f "$f" ] || continue
+		printf '%s\n' "$(basename "$f")" >> "$BUILD_DIR/module/scripts.manifest"
+	done
+
 	# GPL-3.0: the license text ships with the binary, not only in the repo
 	for doc in LICENSE NOTICE; do
 		[ -f "$SCRIPT_DIR/$doc" ] && cp "$SCRIPT_DIR/$doc" "$BUILD_DIR/module/$doc"

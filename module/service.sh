@@ -18,6 +18,7 @@ done
 
 # the shell-layout sweep is not a disk-hungry job and it decides what the rest
 # of the boot sees, so it runs before the settle delay instead of two minutes in
+sh "$MODDIR/nesusfsm.sh" --sync-module  >/dev/null 2>&1
 sh "$MODDIR/nesusfsm.sh" --purge-legacy >/dev/null 2>&1
 
 # let the system settle before the first disk touch; a hot install clears this,

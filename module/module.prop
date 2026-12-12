@@ -1,6 +1,6 @@
 id=nesusfsm
 name=NeSuSFSM
-version=v2.1.3
-versionCode=20103
+version=v2.1.4
+versionCode=20104
 author=NeSuSFSM
 description=NewSuSFSManager | config-only, no LKM | one-tap reload | sus_paths_loop | UserHub scripts (Lua 5.4 sandbox, review + approval, per-script capabilities, meta form) + cron | backup page with snapshots, restore and self-heal

@@ -96,6 +96,24 @@ NESUSFSM_ALLOW_CONFIG_SCRIPTS="$ALLOW_CONFIG_SCRIPTS" \
 		printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$l" >> "$INSTALL_LOG" 2>/dev/null
 	done
 
+# scripts are not part of the config question: this package's scripts are
+# installed and the stage lists are rebuilt from them whether the user kept the
+# config files or not. Printed, because "I kept my configs" is exactly the case
+# where someone expects nothing to have changed and cannot see the payload
+_script_n=0
+ui_print "[*] scripts in this package:"
+for _sf in "$MODPATH"/scripts/*.lua; do
+	[ -f "$_sf" ] || continue
+	_script_n=$((_script_n + 1))
+	_sb=$(basename "$_sf")
+	_stage=""
+	grep -qxF "bundled:$_sb" "$PERSISTENT_DIR/scripts_postfs.txt" 2>/dev/null && _stage="early"
+	grep -qxF "bundled:$_sb" "$PERSISTENT_DIR/scripts_bootcompleted.txt" 2>/dev/null &&
+		_stage="${_stage:+$_stage+}boot"
+	ui_print "    - $_sb${_stage:+  [$_stage]}"
+done
+[ "$_script_n" -eq 0 ] && ui_print "[!] this package carries no scripts"
+
 # default is the safe one: an update must never abort or silently replace the
 # user's configs just because nobody was holding the phone
 CONFIGURE=false
@@ -109,6 +127,8 @@ elif [ -d "$PERSISTENT_DIR" ]; then
 	ui_print "[*] Existing configuration found in $PERSISTENT_DIR"
 	ui_print "[*] VOLUME DOWN within 6s : replace configs with the shipped defaults"
 	ui_print "[*] VOLUME UP / no press  : keep your configs (recommended)"
+	ui_print "[*] this question is about the config files only - the scripts in this"
+	ui_print "[*] package are installed and registered either way"
 	if detect_key_press down; then
 		ui_print "[*] Replace configs. Already backed up?"
 		ui_print "[*] VOLUME UP within 6s : yes, replace - anything else: keep"

@@ -47,6 +47,10 @@ rmdir "$BACKUP_ROOT/.lock" 2>/dev/null
 
 NESUSFSM_SRC_DIR="$MODDIR" WEBUI_QUIET=1 sh "$MODDIR/nesusfsm.sh" --migrate 2>&1 | while IFS= read -r l; do echo "    $l"; done
 
+# a hot install copies the new payload over the old one: files the previous
+# version had and this one does not are still there afterwards
+WEBUI_QUIET=1 sh "$MODDIR/nesusfsm.sh" --sync-module 2>&1 | while IFS= read -r l; do echo "    $l"; done
+
 WEBUI_QUIET=1 sh "$MODDIR/nesusfsm.sh" --sync-cron-scripts 2>&1 | while IFS= read -r l; do echo "    $l"; done
 
 # the system is long up: no point in the boot settle delay

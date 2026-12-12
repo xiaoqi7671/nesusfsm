@@ -927,6 +927,41 @@ set_script_meta() {
 # 1.5.x or a user script from before 1.6.0. Neither may run any more, and the
 # shipped ones must not sit there looking loadable. Idempotent on purpose: it
 # runs on install and on every boot, so a half-finished upgrade heals itself.
+sync_module_scripts() {
+	# the module's own scripts/ is part of the payload, not of the config: this
+	# build ships scripts.manifest, so anything of that shape on disk which is
+	# not on the list is an older install's leftover (a hot install merges, it
+	# does not replace) and anything on the list but missing is a broken payload.
+	# both are said out loud - "the new scripts never arrived" is not a thing the
+	# user should have to discover in a file manager
+	_man="$MODDIR/scripts.manifest"
+	[ -f "$_man" ] || { echo "[*] no payload manifest: module scripts left alone"; return 0; }
+	_removed=0
+	for _f in "$MODDIR"/scripts/*; do
+		[ -f "$_f" ] || continue
+		_b=$(basename "$_f")
+		grep -qxF "$_b" "$_man" 2>/dev/null && continue
+		rm -f "$_f" && _removed=$((_removed + 1)) &&
+			echo "[*] removed stale module script: $_b"
+	done
+	_missing=""
+	_have=0
+	while IFS= read -r _n; do
+		[ -n "$_n" ] || continue
+		if [ -f "$MODDIR/scripts/$_n" ]; then
+			_have=$((_have + 1))
+		else
+			_missing="$_missing $_n"
+		fi
+	done < "$_man"
+	if [ -n "$_missing" ]; then
+		echo "[!] missing from this build:$_missing"
+	elif [ "$_removed" -eq 0 ]; then
+		echo "[+] module payload matches this build: $_have script(s)"
+	fi
+	return 0
+}
+
 purge_legacy_scripts() {
 	[ -d "$USER_SCRIPTS_DIR" ] || return 0
 	_n=0
@@ -1177,6 +1212,12 @@ show_status() {
 	_sh_n=$(ls -1 "$USER_SCRIPTS_DIR"/*.sh "$USER_LUA_DIR"/*.sh 2>/dev/null | wc -l)
 	_leg_n=$(ls -1 "$USER_SCRIPTS_DIR"/legacy/*.sh 2>/dev/null | wc -l)
 	echo "[*] scripts      : $_lua_n user lua, $_sh_n stray shell, $_leg_n in legacy (not executed)"
+	_bund=$(ls -1 "$MODDIR"/scripts/*.lua 2>/dev/null | wc -l)
+	_pf=$([ -f "$POSTFS_SCRIPTS_FILE" ] && grep -cvE '^\s*(#|$)' "$POSTFS_SCRIPTS_FILE" 2>/dev/null || echo 0)
+	_bc=$([ -f "$BOOTCOMPLETED_SCRIPTS_FILE" ] && grep -cvE '^\s*(#|$)' "$BOOTCOMPLETED_SCRIPTS_FILE" 2>/dev/null || echo 0)
+	echo "[*] bundled      : $_bund script(s), early=$_pf, boot=$_bc"
+	[ -f "$MODDIR/scripts.manifest" ] &&
+		echo "[*] payload      : $(wc -l < "$MODDIR/scripts.manifest" 2>/dev/null | tr -d ' ') in manifest"
 	echo "[*] status line  : every $(cfg_get STATUS_UPDATE_INTERVAL 600)s, blocked while boot_stage=early"
 }
 
@@ -1205,6 +1246,7 @@ show_help () {
 	printf " --set-script-caps <file.lua> <csv> \tallow read,kernel,config,files for a script\n"
 	printf " --caps-log [n] \t\t\tshow who changed which capabilities, newest last\n"
 	printf " --install-log [n] \t\t\twhat the last install actually did (migration output)\n"
+	printf " --sync-module \t\t\tremove module scripts this build does not ship\n"
 	printf " --review <file.lua> [--json] \t\tlist what a script is allowed to do, no execution\n"
 	printf " --approve <file.lua> \t\t\tapprove this exact content (bound to its md5)\n"
 	printf " --revoke <file.lua> \t\t\twithdraw an approval\n"
@@ -1256,6 +1298,7 @@ case "$1" in
 	--sync-cron-scripts) sync_cron_scripts; exit ;;
 	--migrate) purge_legacy_scripts; migrate_scripts; exit ;;
 	--purge-legacy) purge_legacy_scripts; exit ;;
+	--sync-module) sync_module_scripts; exit ;;
 	--meta) shift; show_meta "$1"; exit ;;
 	--set-config) shift; set_config "$1" "$2"; exit ;;
 	--set-script-meta) shift; set_script_meta "$1" "$2" "$3"; exit ;;

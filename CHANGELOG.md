@@ -1,5 +1,30 @@
 # Changelog
 
+## [v2.1.4]
+
+The installer decides about config files; it never decided about scripts. What it
+never did was *prove* that, and on a hot install the new payload is copied over the
+old one instead of replacing it, so old scripts can outlive an update that says it
+succeeded.
+
+### Added
+
+- **`--sync-module`**: this build ships `scripts.manifest`; anything in the
+  module's `scripts/` that is not on the list is a leftover and is removed by
+  name, and anything on the list that is missing is reported as a broken payload.
+  Runs at boot, after a hot install, and on demand
+- **The install prints its payload**: every bundled script with the stage it was
+  registered for, before the config question is even asked. "I kept my configs"
+  no longer means "and I cannot tell what else changed"
+- **`--status` gained `bundled` and `payload` lines**: `5 script(s), early=2,
+  boot=3` and the manifest count, so a device can be checked instead of guessed
+  at
+
+### Changed
+
+- The keep/replace prompt now says in the output that it is about the config
+  files only and that the scripts are installed either way
+
 ## [v2.1.3]
 
 The `.sh` files kept coming back because two things were feeding them back in:
