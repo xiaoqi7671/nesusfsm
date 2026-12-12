@@ -1,5 +1,31 @@
 # Changelog
 
+## [v2.2.1]
+
+"You deleted the old scripts and they came back" was a real loop, not an
+impression: a restore carried them back, and a purge put them in `scripts/legacy/`
+where they still counted as files.
+
+### Fixed
+
+- **A restore no longer puts shell scripts back, not even in `legacy/`.** 2.1.3
+  moved them there, which meant every restore of a pre-Lua snapshot rebuilt the
+  archive the user had just deleted. They are dropped, and the output says
+  `skipped N shell script(s) from this snapshot: they cannot run`
+- **The shipped `nesusfsm_*.sh` wrappers are now deleted, not archived.** They are
+  the module's own old code; there was never anything of the user's in them, and
+  keeping them is what made a cleaned device still look full of shell scripts.
+  `scripts/user/*.sh` that are *yours* are still archived, unless you say
+  `--purge-legacy --delete`
+- **Archived wrappers are cleaned out of `legacy/` too**, so a device that had
+  already been through 2.1.x ends up with an empty `legacy/` as well
+- **`tmp_uname.txt`** (a 1.x scratch file nothing reads) is removed on purge
+
+### Added
+
+- **`--purge-legacy --delete`**: also drop *your own* old `.sh` bodies and remove
+  `legacy/` entirely, for "I really do not want any of this"
+
 ## [v2.2.0]
 
 The installer is rewritten around one rule: the payload is proven, not announced.

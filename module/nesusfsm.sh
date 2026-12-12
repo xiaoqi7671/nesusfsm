@@ -1013,26 +1013,73 @@ sync_module_scripts() {
 }
 
 purge_legacy_scripts() {
+	# --delete: stop keeping bodies at all. Everything a shell script can do here
+	# is a ksu_susfs call the Lua scripts already make, so a user who says "I
+	# deleted them, keep them deleted" means it.
+	_delete=0
+	[ "$1" = "--delete" ] && _delete=1
 	[ -d "$USER_SCRIPTS_DIR" ] || return 0
 	_n=0
 	for _f in "$USER_SCRIPTS_DIR"/nesusfsm_*.sh; do
 		[ -f "$_f" ] || continue
 		rm -f "$_f" && _n=$((_n + 1))
 	done
-	# both places a .sh can still sit in: the 1.x flat dir and the 2.x user dir
-	for _f in "$USER_SCRIPTS_DIR"/*.sh "$USER_LUA_DIR"/*.sh; do
+	# every place a stray .sh can sit: the 1.x flat dir, the 2.x user dir, and
+	# the module's own scripts/ (a hot install merges instead of replacing)
+	for _f in "$USER_SCRIPTS_DIR"/*.sh "$USER_LUA_DIR"/*.sh \
+		"$MODDIR"/scripts/*.sh "${NESUSFSM_SRC_DIR:-$MODDIR}"/scripts/*.sh; do
 		[ -f "$_f" ] || continue
-		mkdir -p "$USER_SCRIPTS_DIR/legacy" 2>/dev/null
-		mv -f "$_f" "$USER_SCRIPTS_DIR/legacy/" 2>/dev/null && _n=$((_n + 1))
+		# the shipped wrappers are the module's own code, never the user's: there
+		# is nothing to preserve in them, and keeping them in legacy/ is what kept
+		# a "deleted" install looking undeleted
+		case "$(basename "$_f")" in
+			nesusfsm_*)
+				rm -f "$_f" && _n=$((_n + 1))
+				continue
+				;;
+		esac
+		if [ "$_delete" -eq 1 ]; then
+			rm -f "$_f" && _n=$((_n + 1))
+			continue
+		fi
+		case "$_f" in
+			"$USER_SCRIPTS_DIR"/legacy/*) : ;;
+			*)
+				mkdir -p "$USER_SCRIPTS_DIR/legacy" 2>/dev/null
+				# a body that is already in legacy/ is not archived twice
+				if [ -f "$USER_SCRIPTS_DIR/legacy/$(basename "$_f")" ]; then
+					rm -f "$_f" && _n=$((_n + 1))
+				else
+					mv -f "$_f" "$USER_SCRIPTS_DIR/legacy/" 2>/dev/null && _n=$((_n + 1))
+				fi
+				;;
+		esac
 	done
-	# a stale module dir (hot install merges instead of replacing) keeps the 1.x
-	# shipped shell scripts next to the new .lua ones; nothing reads them and
-	# their presence is what makes the layout look unmigrated
-	for _f in "$MODDIR"/scripts/*.sh "${NESUSFSM_SRC_DIR:-$MODDIR}"/scripts/*.sh; do
+	# 1.x scratch file, written by the old uname wrapper: nothing reads it now
+	if [ -f "$PERSISTENT_DIR/tmp_uname.txt" ]; then
+		rm -f "$PERSISTENT_DIR/tmp_uname.txt" && echo "[+] removed tmp_uname.txt (1.x leftover)"
+	fi
+
+	# wrappers archived by an earlier version are the same shipped code: drop them
+	# out of legacy/ too, so "I deleted the old scripts" stays true
+	for _f in "$USER_SCRIPTS_DIR"/legacy/nesusfsm_*.sh; do
 		[ -f "$_f" ] || continue
 		rm -f "$_f" && _n=$((_n + 1))
 	done
-	[ "$_n" -gt 0 ] && echo "[+] purged $_n shell script(s) (bodies kept in scripts/legacy)"
+
+	if [ "$_delete" -eq 1 ]; then
+		_old=$(ls -1 "$USER_SCRIPTS_DIR"/legacy/*.sh 2>/dev/null | wc -l | tr -d ' ')
+		rm -rf "$USER_SCRIPTS_DIR/legacy" 2>/dev/null
+		[ "$_old" -gt 0 ] && echo "[+] deleted $_old archived shell script(s); legacy/ is gone"
+	fi
+	if [ "$_n" -gt 0 ]; then
+		if [ "$_delete" -eq 1 ]; then
+			echo "[+] deleted $_n shell script(s)"
+		else
+			echo "[+] removed $_n shell script(s): shipped wrappers deleted, your own kept in scripts/legacy"
+		fi
+	fi
+	[ "$_n" -eq 0 ] && [ "$_delete" -eq 0 ] && echo "[*] no shell scripts to purge"
 	return 0
 }
 
@@ -1307,7 +1354,7 @@ show_help () {
 	printf " --approve <file.lua> \t\t\tapprove this exact content (bound to its md5)\n"
 	printf " --revoke <file.lua> \t\t\twithdraw an approval\n"
 	printf " --migrate \t\t\t\tbring the script dir up to the current layout\n"
-	printf " --purge-legacy \t\t\tmove/remove shell scripts from before 1.6.0\n"
+	printf " --purge-legacy [--delete] \t\tremove shell scripts from before 1.6.0 (--delete drops your own too)\n"
 	printf " --meta <file> \t\t\tdisplay the notes that used to sit inside that config\n"
 	printf " --set-config <KEY> <value> \t\tset one config.txt value atomically\n"
 	printf " --run-postfs-scripts \t\t\trun all UserHub scripts flagged for post-fs-data\n"
@@ -1353,7 +1400,7 @@ case "$1" in
 	--run-bootcompleted-scripts) run_stage_scripts "$BOOTCOMPLETED_SCRIPTS_FILE"; exit ;;
 	--sync-cron-scripts) sync_cron_scripts; exit ;;
 	--migrate) purge_legacy_scripts; migrate_scripts; exit ;;
-	--purge-legacy) purge_legacy_scripts; exit ;;
+	--purge-legacy) shift; purge_legacy_scripts "${1:-}"; exit ;;
 	--sync-module) sync_module_scripts; exit ;;
 	--verify) shift; verify_payload "$@"; exit ;;
 	--meta) shift; show_meta "$1"; exit ;;

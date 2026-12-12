@@ -579,14 +579,16 @@ _restore_body() {
 		[ -f "$_tmp/$_f" ] && { cp -f "$_tmp/$_f" "$PERSISTENT_DIR/$_f" 2>/dev/null && echo "[+] $_f"; }
 	done
 	[ -d "$_tmp/scripts" ] && { mkdir -p "$PERSISTENT_DIR/scripts"; cp -a "$_tmp/scripts/." "$PERSISTENT_DIR/scripts/" 2>/dev/null && echo "[+] scripts/"; }
-	# older snapshots can still contain the shell layout: whatever came back as
-	# a .sh goes straight to legacy/, so a restore never undoes the migration
+	# older snapshots still contain the shell layout. Those files cannot run, and
+	# keeping a copy of them (2.1.3 did) meant every restore reinvented the
+	# "old scripts are back" complaint. They are dropped, and said out loud.
+	_dropped=0
 	for _dead in "$PERSISTENT_DIR"/scripts/*.sh "$PERSISTENT_DIR"/scripts/user/*.sh; do
 		[ -f "$_dead" ] || continue
-		mkdir -p "$PERSISTENT_DIR/scripts/legacy" 2>/dev/null
-		mv -f "$_dead" "$PERSISTENT_DIR/scripts/legacy/$(basename "$_dead")" 2>/dev/null &&
-			echo "[*] $(basename "$_dead") -> scripts/legacy (shell is not executed)"
+		rm -f "$_dead" 2>/dev/null && _dropped=$((_dropped + 1))
 	done
+	[ "$_dropped" -gt 0 ] &&
+		echo "[*] skipped $_dropped shell script(s) from this snapshot: they cannot run"
 	[ -d "$_tmp/meta" ] && { mkdir -p "$PERSISTENT_DIR/meta"; cp -a "$_tmp/meta/." "$PERSISTENT_DIR/meta/" 2>/dev/null && echo "[+] meta/"; }
 	[ -d "$_tmp/crontabs" ] && { mkdir -p "$PERSISTENT_DIR/crontabs"; cp -a "$_tmp/crontabs/." "$PERSISTENT_DIR/crontabs/" 2>/dev/null && echo "[+] crontabs/"; }
 	[ -f "$_tmp/.webui_config/custom.css" ] && {
