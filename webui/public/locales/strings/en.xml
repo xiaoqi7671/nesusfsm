@@ -179,6 +179,8 @@
     <string name="backup_archive_hint">One tar.gz with the whole config dir (config files, lists, scripts, meta), written to Download/nesusfsm. Snapshots above stay on the device; this file is what you move to another phone.</string>
     <string name="backup_archive_export">Export to Download</string>
     <string name="backup_archive_import">Import from a file</string>
+    <string name="backup_legacy_tag">old format</string>
+    <string name="backup_legacy">old format</string>
     <string name="backup_restore">Restore</string>
     <string name="backup_restore_confirm">Overwrite the current config with %s?</string>
     <string name="backup_empty">No snapshots yet.</string>

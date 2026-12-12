@@ -1586,9 +1586,13 @@ show_status() {
 	echo "[*] backup root  : $BACKUP_ROOT ($(du -sh "$BACKUP_ROOT" 2>/dev/null | cut -f1))"
 	echo "[*] auto backup  : $(cfg_get ENABLE_AUTO_BACKUP 1) (every $(cfg_get AUTO_BACKUP_INTERVAL 1800)s)"
 	echo "[*] retention    : $(cfg_get KEEP_BACKUPS 12) snaps / $(cfg_get BACKUP_MAX_AGE_DAYS 7)d / $(cfg_get BACKUP_MAX_MB 20)MB"
-	echo "[*] snapshots    : $(snapshot_bases | wc -l) ($(_snap_backend))"
-	_leg=$(legacy_snapshot_count)
-	[ "${_leg:-0}" -gt 0 ] && echo "                   $_leg legacy tar.gz, not restorable (--drop-legacy-snapshots)"
+	_n7=$(ls "$BACKUP_ROOT"/*.7z 2>/dev/null | wc -l | tr -d ' ')
+	_nt=$(legacy_snapshot_count)
+	echo "[*] snapshots    : $_n7 (7z), $_nt (tar.gz) - archiver: $(_snap_backend)"
+	if [ "${_nt:-0}" -gt 0 ] && [ "$(_snap_backend)" = "7z" ]; then
+		echo "                   tar.gz archives are from 2.4.0 or older and are not"
+		echo "                   restored by this build (--drop-legacy-snapshots deletes them)"
+	fi
 	_latest=$(latest_backup)
 	[ -n "$_latest" ] && echo "[*] latest       : $_latest ($(snapshot_meta_field "$_latest" reason))"
 	_keepver=$(sed -n 's/^versionCode=//p' "$MODULE_PROP_KEEP" 2>/dev/null | head -n1)

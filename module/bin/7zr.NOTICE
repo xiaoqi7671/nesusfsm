@@ -9,5 +9,6 @@ License:  7-Zip is free software distributed under the GNU LGPL, with the
           unRAR restriction. It is used here as a separate program: nesusfsm
           invokes it and does not link against it. Full text:
           https://www.7-zip.org/license.txt
-Replace:  any 7zr (or 7zz / 7za) built for aarch64 Android may be dropped in
-          as module/bin/7zr. nesusfsm --snapshot-doctor reports what it finds.
+Replace:  this file may be replaced by any aarch64 Android binary of the same
+          tool; the module always calls module/bin/7zr and nothing else. Run
+          nesusfsm --snapshot-doctor to see what is actually there.

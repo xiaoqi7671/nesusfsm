@@ -9,9 +9,31 @@ trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/backups" "$T/data/.state" "$T/mod"
 cat > "$T/bin/7zr" <<'STUB'
 #!/bin/sh
-case "$1" in
+cmd="$1"; shift
+case "$cmd" in
 	i) echo "7-Zip (r) 26.06 : Copyright (c) 1999-2026 Igor Pavlov" ; exit 0 ;;
-	l) for f in "$@"; do case "$f" in *.7z) cat "${f}.listing" 2>/dev/null ;; esac; done; exit 0 ;;
+	l)
+		# The real tool reads exactly one archive; anything after it is an entry
+		# name filter. Accepting a list here is what hid the bug: the page called
+		# it with every snapshot at once and only ever saw the first one.
+		arch=""
+		for a in "$@"; do
+			case "$a" in -*) continue ;; esac
+			arch="$a"; break
+		done
+		cat "$arch.listing" 2>/dev/null
+		exit 0
+		;;
+	e)
+		# -so MANIFEST is the fallback when the reason marker is not there
+		arch=""; want=""
+		for a in "$@"; do
+			case "$a" in -*) continue ;; esac
+			if [ -z "$arch" ]; then arch="$a"; else want="$a"; fi
+		done
+		[ "$want" = "MANIFEST" ] && sed -n '/^reason=/{s/^reason=//;p;q;}' "$arch.listing" 2>/dev/null
+		exit 0
+		;;
 esac
 exit 0
 STUB
@@ -19,7 +41,8 @@ chmod +x "$T/bin/7zr"
 
 # two snapshots, one with a chinese reason, one with quotes and a slash
 mk() {
-	: > "$T/backups/$1.7z"
+	# the page takes the size from the file itself, so the fake must have one
+	truncate -s "$2" "$T/backups/$1.7z"
 	cat > "$T/backups/$1.7z.listing" <<LIST
 7-Zip (r) 26.06 : Copyright (c) 1999-2026 Igor Pavlov
 

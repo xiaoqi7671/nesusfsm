@@ -136,6 +136,8 @@
     <string name="backup_archive_hint">把整个配置目录（配置、列表、脚本、说明）打成一个 tar.gz 放到 Download/nesusfsm。上面的快照留在本机，这个文件是拿去换手机用的。</string>
     <string name="backup_archive_export">导出到 Download</string>
     <string name="backup_archive_import">从文件导入</string>
+    <string name="backup_legacy_tag">旧格式</string>
+    <string name="backup_legacy">旧格式，本版本不恢复</string>
     <string name="backup_restore">恢复</string>
     <string name="backup_restore_confirm">用 %s 覆盖当前配置？</string>
     <string name="backup_empty">暂无快照。</string>

@@ -560,60 +560,99 @@ backup_page_json() {
 	module_prop_intact "$MODULE_PROP_KEEP" && _keepstate=intact
 	_legacy=$(legacy_snapshot_count)
 
-	if [ "$(_snap_backend)" = "7z" ]; then
-		"$SEVEN_Z" l -slt "$BACKUP_ROOT"/*.7z 2>/dev/null | awk \
-			-v keep="${_keep:-12}" -v maxage="${_maxage:-7}" -v maxmb="${_maxmb:-20}" \
-			-v auto="${_auto:-1}" -v interval="${_interval:-1800}" -v minint="${_minint:-300}" \
-			-v stage="$(boot_stage)" -v keepstate="$_keepstate" -v legacy="${_legacy:-0}" \
-			-v root="$BACKUP_ROOT" '
-			function esc(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return s }
-			function human(k) {
-				if (k >= 1024) { if (k / 1024 >= 1024) return sprintf("%.0fG", k / 1048576); return sprintf("%.0fM", k / 1024) }
-				return sprintf("%.0fK", k)
-			}
-			/^Path = / {
-				line = substr($0, 8)
-				if (line ~ /\.7z$/) {
-					n++
-					name[n] = line
-					sub(/.*\//, "", name[n])
-					sub(/\.7z$/, "", name[n])
-					reason[n] = ""
-					size[n] = 0
-					next
-				}
-				if (n > 0 && line ~ /^META_reason=/) reason[n] = substr(line, 13)
-				next
-			}
-			/^Physical Size = / { if (n > 0) size[n] = substr($0, 17) + 0 }
-			END {
-				used = 0; latest = ""; latest_reason = ""
-				printf "{\"status\":{\"count\":%d,\"used\":\"", n + 0
-				for (i = 1; i <= n; i++) used += size[i]
-				printf "%s", human(used / 1024)
-				printf "\",\"keep\":%s,\"max_age\":%s,\"max_mb\":%s,\"auto\":%s,\"interval\":%s,\"min_interval\":%s,", keep, maxage, maxmb, auto, interval, minint
-				printf "\"boot_stage\":\"%s\",\"prop_keep\":\"%s\",\"legacy\":%s,", stage, keepstate, legacy
-				if (n > 0) { latest = name[n]; latest_reason = reason[n] }
-				printf "\"latest\":\"%s\",\"latest_reason\":\"%s\",\"root\":\"%s\"},\"snapshots\":[", esc(latest), esc(latest_reason), esc(root)
-				for (i = 1; i <= n; i++) {
-					if (i > 1) printf ","
-					t = name[i]
-					year = substr(t, 6, 4); mon = substr(t, 10, 2); day = substr(t, 12, 2)
-					hh = substr(t, 15, 2); mm = substr(t, 17, 2); ss = substr(t, 19, 2)
-					printf "{\"name\":\"%s\",\"kind\":\"7z\",\"reason\":\"%s\",\"time\":\"%s-%s-%s %s:%s:%s\",\"size\":\"%s\"}", \
-						esc(name[i]), esc(reason[i]), year, mon, day, hh, mm, ss, human(size[i] / 1024)
-				}
-				printf "]}\n"
-			}'
-		return 0
-	fi
+	# Names, sizes and times come from the directory listing: `ls` cannot be
+	# wrong about a file it can see, and `7z l` takes exactly one archive - every
+	# argument after the first is a file-name filter, which is why listing several
+	# archives in one call reported a single one.
+	_backend_now=$(_snap_backend)
+	# both formats, always: an archive that is on disk is shown, whichever
+	# backend happens to work right now. hiding tar.gz when the user has not
+	# dropped them yet is how "只显示一个快照" looked from the other side
+	_rows=$(ls -l "$BACKUP_ROOT"/*.7z "$BACKUP_ROOT"/*.tar.gz 2>/dev/null | awk '
+		/^-/ {
+			size = $5 + 0
+			name = $NF
+			sub(/.*\//, "", name)
+			kind = "7z"
+			if (name ~ /\.tar\.gz$/) { sub(/\.tar\.gz$/, "", name); kind = "tar" }
+			else sub(/\.7z$/, "", name)
+			printf "%s\t%s\t%s\n", name, size, kind
+		}')
 
-	# fallback backend: the device cannot run the archive tool, so the listing is
-	# the old slow one. correct beats fast, and this path only exists on a device
-	# where 7zr failed to start at all
-	printf '{"status":{"count":%s,"used":"?","keep":%s,"max_age":%s,"max_mb":%s,"auto":%s,"interval":%s,"min_interval":%s,"boot_stage":"%s","prop_keep":"%s","legacy":%s,"latest":"","latest_reason":"","root":"%s"},"snapshots":[]}\n' \
-		"$(snapshot_bases | wc -l | tr -d ' ')" "${_keep:-12}" "${_maxage:-7}" "${_maxmb:-20}" "${_auto:-1}" \
-		"${_interval:-1800}" "${_minint:-300}" "$(boot_stage)" "$_keepstate" "${_legacy:-0}" "$BACKUP_ROOT"
+	# why each snapshot exists is read from the archive's entry index, once per
+	# archive, and remembered: an archive never changes after it is written, so a
+	# cached reason cannot go stale - only a new snapshot needs a lookup
+	_cache="$STATE_DIR/snapshot_reasons"
+	_newcache="$_cache.tmp.$$"
+	: > "$_newcache" 2>/dev/null
+
+	_rows=$(printf '%s\n' "$_rows" | while IFS='	' read -r _name _bytes _kind <&3; do
+		[ -n "$_name" ] || continue
+		_reason=$(awk -v n="$_name" '$1 == n { print $2; exit }' "$_cache" 2>/dev/null)
+		if [ -z "$_reason" ] && [ "$_kind" = "7z" ] && [ -f "$BACKUP_ROOT/$_name.7z" ]; then
+			# name, size and time never come from here - only the reason does, and
+			# only for an archive that is not in the cache yet
+			_reason=$("$SEVEN_Z" l -slt "$BACKUP_ROOT/$_name.7z" 2>/dev/null |
+				sed -n 's/^Path = META_reason=//p' | head -n1)
+			[ -z "$_reason" ] &&
+				_reason=$("$SEVEN_Z" e -so "$BACKUP_ROOT/$_name.7z" MANIFEST 2>/dev/null |
+					sed -n 's/^reason=//p' | head -n1)
+		elif [ -z "$_reason" ] && [ "$_kind" = "tar" ] && [ -f "$BACKUP_ROOT/$_name.tar.gz" ]; then
+			# 2.4.0 stored members as ./name, 2.5.x as name: try both
+			_reason=$( { tar -xzOf "$BACKUP_ROOT/$_name.tar.gz" ./MANIFEST 2>/dev/null ||
+				tar -xzOf "$BACKUP_ROOT/$_name.tar.gz" MANIFEST 2>/dev/null; } |
+				sed -n 's/^reason=//p' | head -n1)
+		fi
+		[ -n "$_reason" ] && printf '%s\t%s\n' "$_name" "$_reason" >> "$_newcache" 2>/dev/null
+		printf '%s\t%s\t%s\t%s\n' "$_name" "${_bytes:-0}" "$_reason" "$_kind"
+	done 3<<EOF
+$_rows
+EOF
+)
+	[ -s "$_newcache" ] && mv -f "$_newcache" "$_cache" 2>/dev/null
+	rm -f "$_newcache" 2>/dev/null
+
+	printf '{"status":' 
+	printf '%s\n' "$_rows" | awk \
+		-v keep="${_keep:-12}" -v maxage="${_maxage:-7}" -v maxmb="${_maxmb:-20}" \
+		-v auto="${_auto:-1}" -v interval="${_interval:-1800}" -v minint="${_minint:-300}" \
+		-v stage="$(boot_stage)" -v keepstate="$_keepstate" -v legacy="${_legacy:-0}" \
+		-v root="$BACKUP_ROOT" -v backend="$_backend_now" '
+		function esc(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return s }
+		function human(b) {
+			# a 397-byte snapshot is not "0K"
+			if (b < 1024) return sprintf("%dB", b)
+			if (b >= 1048576) return sprintf("%.0fM", b / 1048576)
+			return sprintf("%.0fK", b / 1024)
+		}
+		{
+			if (NF == 0) next
+			n++
+			split($0, f, "\t")
+			name[n] = f[1]; bytes[n] = f[2] + 0; reason[n] = f[3]; kind[n] = f[4]
+			total += bytes[n]
+		}
+		END {
+			latest = (n > 0) ? name[n] : ""
+			lreason = (n > 0) ? reason[n] : ""
+			printf "{\"count\":%d,\"used\":\"%s\",\"keep\":%s,\"max_age\":%s,\"max_mb\":%s,", n, human(total), keep, maxage, maxmb
+			printf "\"auto\":%s,\"interval\":%s,\"min_interval\":%s,\"boot_stage\":\"%s\",", auto, interval, minint, stage
+			printf "\"prop_keep\":\"%s\",\"legacy\":%s,\"latest\":\"%s\",\"latest_reason\":\"%s\",\"root\":\"%s\"},", \
+				keepstate, legacy, esc(latest), esc(lreason), esc(root)
+			printf "\"snapshots\":["
+			for (i = 1; i <= n; i++) {
+				if (i > 1) printf ","
+				t = name[i]
+				if (t ~ /^snap-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]/) {
+					when = substr(t, 6, 4) "-" substr(t, 10, 2) "-" substr(t, 12, 2) " " \
+					       substr(t, 15, 2) ":" substr(t, 17, 2) ":" substr(t, 19, 2)
+				} else when = ""
+				ok = (kind[i] == "7z" || backend == "tar") ? "true" : "false"
+				printf "{\"name\":\"%s\",\"kind\":\"%s\",\"restorable\":%s,\"reason\":\"%s\",\"time\":\"%s\",\"size\":\"%s\"}", \
+					esc(t), kind[i], ok, esc(reason[i]), when, human(bytes[i])
+			}
+			printf "]}\n"
+		}'
 }
 
 list_backups_json() {

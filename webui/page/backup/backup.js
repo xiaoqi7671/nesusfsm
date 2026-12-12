@@ -129,8 +129,21 @@ function renderList(list) {
 
         main.append(name, meta);
 
+        // a tar.gz from 2.4.0 or older is listed so nothing looks lost, but this
+        // build cannot read it back: say that instead of offering a button that
+        // always fails
+        if (snap.restorable === false) {
+            const badge = document.createElement('span');
+            badge.className = 'bk-badge bk-badge-old';
+            badge.textContent = getString('backup_legacy_tag');
+            name.appendChild(badge);
+        }
+
         const btn = document.createElement('md-text-button');
-        btn.textContent = getString('backup_restore');
+        btn.textContent = snap.restorable === false
+            ? getString('backup_legacy')
+            : getString('backup_restore');
+        btn.disabled = snap.restorable === false;
         btn.onclick = () => restoreSnapshot(snap.name);
 
         row.append(main, btn);
