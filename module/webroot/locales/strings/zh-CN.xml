@@ -195,4 +195,21 @@
     <string name="caps_no_needs">作者没有声明需要什么；只读永远允许。</string>
     <string name="caps_consent">作者声明这个脚本没有这些就没法工作：%s。为它打开吗？</string>
     <string name="userhub_missing_caps">缺少 %s</string>
+    <string name="caps_stale">这个脚本在上次设置权限后被改过，已回到默认权限；确认之前不会恢复。</string>
+    <string name="caps_bundled_fixed">自带脚本：权限属于模块本身，这里不受你控制。不想让它跑，就关掉它的执行时机。</string>
+    <string name="caps_author_wants">作者声明需要</string>
+    <string name="caps_author_unwanted">作者没要求</string>
+    <string name="caps_granted">已允许</string>
+    <string name="caps_undeclared">用了但没在 needs 里声明</string>
+    <string name="caps_declared_no_call">声明了需要，但代码里没找到相关调用</string>
+    <string name="caps_unknown_group">本版本 core 不认识 %s 这组，脚本会拒绝运行</string>
+    <string name="caps_consent_title">它要用到的权限</string>
+    <string name="caps_evidence">第 %s 行</string>
+    <string name="caps_risk_low">低</string>
+    <string name="caps_risk_medium">中</string>
+    <string name="caps_risk_high">高</string>
+    <string name="caps_risk">危险度 %s</string>
+    <string name="caps_choose_hint">勾上要允许的组再确认；取消则什么都不变。</string>
+    <string name="caps_review_risk">风险 %s</string>
+    <string name="userhub_caps_stale">权限待确认</string>
 </resources>

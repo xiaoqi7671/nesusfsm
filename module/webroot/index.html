@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NeSuSFSM</title>
-  <script type="module" crossorigin src="./assets/index-Cs7lIW38.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-BBFgquhx.css">
+  <script type="module" crossorigin src="./assets/index-DZxnvjhz.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-RBqWWV4f.css">
 </head>
 <body>
     <!-- Header -->
@@ -262,19 +262,10 @@
                     <p class="meta-field-hint" data-i18n="meta_scratch_hint"></p>
 
                     <label class="meta-field-label" data-i18n="caps_title"></label>
-                    <div class="caps-row">
-                        <span data-i18n="cap_kernel"></span>
-                        <md-switch icons id="cap-kernel"></md-switch>
-                    </div>
-                    <div class="caps-row">
-                        <span data-i18n="cap_config"></span>
-                        <md-switch icons id="cap-config"></md-switch>
-                    </div>
-                    <div class="caps-row">
-                        <span data-i18n="cap_files"></span>
-                        <md-switch icons id="cap-files"></md-switch>
-                    </div>
+                    <div id="caps-rows" class="caps-rows"></div>
                     <p class="meta-field-hint" id="caps-needs-hint"></p>
+                    <p class="meta-field-hint caps-warn" id="caps-stale-hint" hidden></p>
+                    <p class="meta-field-hint" id="caps-fixed-hint" hidden data-i18n="caps_bundled_fixed"></p>
                 </div>
             </div>
             <div slot="actions">

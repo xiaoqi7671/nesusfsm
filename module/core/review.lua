@@ -28,6 +28,25 @@ local LOW = {
 	read = true, list = true, find = true,
 }
 
+-- which capability group a call needs. mirrors the host, so the review screen
+-- can say "this one needs config, and here are the lines that use it" instead
+-- of dumping a flat list and hoping the reader draws that conclusion alone
+local GROUP = {
+	set = "config", add = "config", add_many = "config",
+	apply = "kernel", hide_path = "kernel", hide_path_loop = "kernel",
+	hide_map = "kernel", kstat = "kernel", kstat_static = "kernel",
+	open_redirect = "kernel", set_uname = "kernel", hide_mnts = "kernel",
+	enable_log = "kernel", avc_spoof = "kernel", set_cmdline_text = "kernel",
+	remove = "files",
+	read = "read", list = "read", find = "read",
+}
+
+-- the group, not the call, is what a user has to weigh: "writing the config"
+-- can be one line or forty, and forty is not the thing that makes it risky
+local GROUP_RISK = { read = "low", kernel = "low", config = "medium", files = "high" }
+local GROUP_ZH = { read = "只读", kernel = "内核伪装", config = "持久配置", files = "删除文件" }
+local RISK_GROUP_ZH = { low = "低", medium = "中", high = "高" }
+
 -- names that exist in stock Lua but are deliberately absent here
 local BLOCKED = {
 	io = "文件读写", os = "系统调用", require = "加载外部模块",
@@ -194,9 +213,15 @@ function M.scan(path)
 			local nxt = toks[idx + 1]
 			local prev = toks[idx - 1]
 
-			-- a call is "name (" and not a table field access "a.name("
+			-- a call is "name (" and not a table field access "a.name(". the
+			-- exception is the two names that *are* the sandbox: core.set(...)
+			-- reaches exactly the same function as set(...), so skipping it
+			-- would let a script hide behind the dot
 			local is_call = nxt and nxt.kind == "sym" and nxt.text == "("
-				and not (prev and prev.kind == "sym" and prev.text == "." or prev and prev.kind == "sym" and prev.text == ":")
+			if is_call and prev and prev.kind == "sym" and (prev.text == "." or prev.text == ":") then
+				local recv = toks[idx - 2]
+				is_call = recv and recv.kind == "name" and (recv.text == "core" or recv.text == "env")
+			end
 
 			if is_call then
 				local args, literal = collect_args(toks, idx + 1)
@@ -214,6 +239,7 @@ function M.scan(path)
 							line = t.line,
 							call = t.text,
 							risk = risk,
+							group = GROUP[t.text] or "",
 							args = args,
 							literal = literal,
 							in_loop = loop_depth > 0,
@@ -245,6 +271,50 @@ function M.scan(path)
 		elseif fd.risk == "low" and worst == "none" then worst = "low" end
 	end
 
+	-- one row per group the script actually touches, with the lines that touch
+	-- it: that is what "it needs config" has to mean to be worth reading
+	local order, by_group = {}, {}
+	for _, fd in ipairs(findings) do
+		local g = fd.group
+		if g == "" then g = "other" end
+		if not by_group[g] then
+			by_group[g] = { group = g, calls = 0, lines = {}, names = {} }
+			order[#order + 1] = g
+		end
+		local row = by_group[g]
+		row.calls = row.calls + 1
+		row.lines[#row.lines + 1] = fd.line
+		if not row.names[fd.call] then
+			row.names[fd.call] = true
+			row.call_list = (row.call_list and row.call_list .. "," or "") .. fd.call
+		end
+	end
+
+	local declared_needs, seen_need = {}, {}
+	for piece in (tostring(needs) .. ","):gmatch("([^,]*),") do
+		local name = piece:gsub("^%s+", ""):gsub("%s+$", "")
+		if name ~= "" and not seen_need[name] then
+			seen_need[name] = true
+			declared_needs[#declared_needs + 1] = name
+		end
+	end
+
+	-- a group that is used but not declared: the author either forgot or
+	-- would rather not say. either way the host will refuse those calls, so
+	-- the review has to show it before the user wonders why the run failed
+	local undeclared, undeclared_map, unknown_needs = {}, {}, {}
+	local declared_map = {}
+	for _, name in ipairs(declared_needs) do
+		declared_map[name] = true
+		if not GROUP_RISK[name] then unknown_needs[#unknown_needs + 1] = name end
+	end
+	for _, g in ipairs(order) do
+		if g ~= "read" and g ~= "other" and not declared_map[g] then
+			undeclared[#undeclared + 1] = by_group[g]
+			undeclared_map[g] = true
+		end
+	end
+
 	return {
 		ok = true,
 		script = (path:gsub(".*/", "")),
@@ -253,6 +323,12 @@ function M.scan(path)
 		require_core = require_core,
 		scratch = scratch,
 		needs = needs,
+		needs_list = declared_needs,
+		groups = by_group,
+		group_order = order,
+		undeclared = undeclared,
+		undeclared_map = undeclared_map,
+		unknown_needs = unknown_needs,
 		backup = backup,
 		findings = findings,
 		blocked = blocked,
@@ -274,9 +350,54 @@ function M.to_text(r)
 	end
 	out[#out + 1] = string.format("风险   : %s", RISK_ZH[r.risk] or "?")
 	out[#out + 1] = string.format("私有草稿: %s", r.scratch == "persist" and "跨重启保留（脚本自己声明）" or "每轮清空")
-	out[#out + 1] = string.format("声明需要: %s", r.needs ~= "" and r.needs or "无（只读即可）")
 	if r.backup == "off" then
 		out[#out + 1] = "快照保护: 关闭（作者声明，这个脚本不进快照）"
+	end
+	out[#out + 1] = ""
+
+	-- the declared needs, each with its weight and the lines that use it. a
+	-- bare "needs: config" tells nobody anything; the lines do.
+	local function line_list(row)
+		local parts = {}
+		for i, ln in ipairs(row.lines) do
+			if i > 6 then
+				parts[#parts + 1] = "..."
+				break
+			end
+			parts[#parts + 1] = tostring(ln)
+		end
+		return table.concat(parts, ", ")
+	end
+
+	if #(r.needs_list or {}) == 0 then
+		out[#out + 1] = "声明需要: 无（只读足够）"
+	else
+		out[#out + 1] = "声明需要:"
+		for _, name in ipairs(r.needs_list) do
+			local risk = GROUP_RISK[name]
+			if risk then
+				out[#out + 1] = string.format("  %s  危险度 %s", GROUP_ZH[name] .. "（" .. name .. "）", RISK_GROUP_ZH[risk])
+			else
+				out[#out + 1] = string.format("  %s  ← 本版本 core 不认识这组，脚本会拒绝运行", name)
+			end
+		end
+	end
+
+	for _, g in ipairs(r.group_order or {}) do
+		local row = r.groups[g]
+		if g ~= "read" and GROUP_ZH[g] then
+			out[#out + 1] = string.format("  用到 %s 于第 %s 行（%s）",
+				GROUP_ZH[g] .. "（" .. g .. "）", line_list(row), row.call_list .. "()")
+		end
+	end
+
+	if #(r.undeclared or {}) > 0 then
+		out[#out + 1] = ""
+		out[#out + 1] = "  [!] 用了但没在 needs 里声明（运行到那行会被拒绝）："
+		for _, row in ipairs(r.undeclared) do
+			out[#out + 1] = string.format("  %s 于第 %s 行（%s）",
+				GROUP_ZH[row.group] .. "（" .. row.group .. "）", line_list(row), row.call_list .. "()")
+		end
 	end
 	out[#out + 1] = ""
 
@@ -319,12 +440,36 @@ function M.to_json(r)
 	out[#out + 1] = string.format(',"scratch":"%s"', esc(r.scratch or "run"))
 	out[#out + 1] = string.format(',"needs":"%s"', esc(r.needs or ""))
 	out[#out + 1] = string.format(',"backup":"%s"', esc(r.backup or "on"))
+
+	-- the groups, each with its weight and its evidence, so the UI can ask per
+	-- group instead of asking once for everything
+	out[#out + 1] = ',"groups":['
+	for i, g in ipairs(r.group_order or {}) do
+		local row = r.groups[g]
+		if i > 1 then out[#out + 1] = "," end
+		local lines = {}
+		for j, ln in ipairs(row.lines) do
+			if j > 20 then break end
+			lines[j] = tostring(ln)
+		end
+		out[#out + 1] = string.format(
+			'{"group":"%s","name":"%s","risk":"%s","declared":%s,"calls":"%s","lines":[%s]}',
+			esc(g), esc(GROUP_ZH[g] or g), esc(GROUP_RISK[g] or "none"),
+			(r.undeclared_map and r.undeclared_map[g]) and "false" or "true",
+			esc(row.call_list), table.concat(lines, ","))
+	end
+	out[#out + 1] = '],"unknown_needs":['
+	for i, name in ipairs(r.unknown_needs or {}) do
+		if i > 1 then out[#out + 1] = "," end
+		out[#out + 1] = string.format('"%s"', esc(name))
+	end
+	out[#out + 1] = ']'
 	out[#out + 1] = ',"findings":['
 	for i, fd in ipairs(r.findings or {}) do
 		if i > 1 then out[#out + 1] = "," end
 		out[#out + 1] = string.format(
-			'{"line":%d,"call":"%s","risk":"%s","args":"%s","literal":%s,"in_loop":%s,"desc":"%s"}',
-			fd.line, esc(fd.call), fd.risk, esc(fd.args),
+			'{"line":%d,"call":"%s","risk":"%s","group":"%s","args":"%s","literal":%s,"in_loop":%s,"desc":"%s"}',
+			fd.line, esc(fd.call), fd.risk, esc(fd.group or ""), esc(fd.args),
 			fd.literal and "true" or "false", fd.in_loop and "true" or "false", esc(fd.desc))
 	end
 	out[#out + 1] = '],"blocked":['

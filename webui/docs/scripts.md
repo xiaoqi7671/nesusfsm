@@ -60,6 +60,7 @@ approval you already gave.
 | `util.*` | `trim`, `split`, `join`, `read_lines`, `write_lines`, … | nothing |
 | `log` / `warn` | write a line to the run log | log only |
 | `core.id` / `core.dir` / `core.version` | identity of the running script | nothing |
+| `core.caps` / `core.needs` | groups this run was allowed / groups the script declared | nothing |
 
 The writable lists are exactly `sus_paths`, `sus_paths_loop`, `sus_maps`,
 `kstat_paths` and `open_redirect`. Anything else — including the script registry
@@ -111,9 +112,26 @@ allowance is what the sandbox enforces. A script that declares a need the user
 has not allowed is refused **before** its first line runs — half a script is
 worse than none — and the error names the missing group.
 
-Importing a script that declares needs shows one more confirmation, with the
-same review report you would see anyway. Turning a group back off is the same
-dialog.
+Declaring a need is also reviewed, and every group carries a weight: kernel is
+low (it is what the module is for), config is medium (it outlives the run), files
+is high (a deleted file does not come back). Importing or first running a script
+shows its groups with the function names and line numbers that use them, and you
+tick the ones to allow — not one "confirm" that hands over everything the author
+declared. A group the script uses but never declared is called out and stays
+unticked: let it fail where it would have reached, rather than write the config
+quietly.
+
+A script can see what it got: `core.caps` is the list of allowed groups, and
+`core.needs` is its own declaration. A good script skips the write and logs why
+when config is switched off, instead of dying half way.
+
+A grant belongs to the content it was given for: the switch record is bound to
+the file's md5, so replacing the file puts the script back on `read,kernel` and
+marks its card "permissions to confirm". A new release does not inherit what an
+older one was allowed.
+
+The five shipped scripts have fixed capabilities, part of the module: the gear
+button shows them read-only. The lever for one you do not want is its stage.
 
 ## Approval
 
@@ -151,9 +169,18 @@ second one is shown in the review report, because a script that is not protected
 is a decision the user should see before approving it, not a surprise after a
 restore.
 
-Restoring puts those same files back. The approval list and the capability
-switches live in `.state` and are **not** part of a snapshot: after a restore
-they stay as they are now, not as they were then.
+The approval list (`script_trust`) and the capability switches
+(`script_caps`) are inside it as well, with their change log: both are your
+decisions, and redoing them means re-reading code. Both are bound to an md5, so a
+restored entry can only ever match the code that came out of the same archive.
+
+Restoring puts those same files back. Approvals come back with them — correct,
+since both are from the same moment — but nobody expects it, so the restore names
+the scripts it revived and says their approvals came along.
+
+A snapshot is one `.tar.gz`; the description lives inside it as `MANIFEST`, so
+there is no sidecar `.meta` to lose and a copied archive still says when and why
+it was taken.
 
 ## Stages and budgets
 
@@ -175,6 +202,9 @@ su -c 'nesusfsm --review /data/adb/nesusfsm/scripts/user/x.lua'
 su -c 'nesusfsm --approve /data/adb/nesusfsm/scripts/user/x.lua'
 su -c 'nesusfsm --revoke  /data/adb/nesusfsm/scripts/user/x.lua'
 su -c 'nesusfsm --set-script-meta <file> name "New title"'
+su -c 'nesusfsm --script-caps /data/adb/nesusfsm/scripts/user/x.lua'
+su -c 'nesusfsm --set-script-caps /data/adb/nesusfsm/scripts/user/x.lua read,kernel,config'
+su -c 'nesusfsm --caps-log 20'                   # who changed what, and when
 su -c 'nesusfsm --run-script /data/adb/nesusfsm/scripts/user/x.lua'
 su -c 'nesusfsm --purge-legacy'                  # sweep old .sh files
 ```

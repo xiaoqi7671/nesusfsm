@@ -8,7 +8,7 @@
 -- the kernel or the config dir is queued first and flushed only when the whole
 -- script finished cleanly. A script that dies half way changes nothing.
 
-local CORE_VERSION = "1.2.0.0"
+local CORE_VERSION = "1.3.0.0"
 local API_LEVEL = 1
 
 local MODDIR = os.getenv("NESUSFSM_MODDIR") or "/data/adb/modules/nesusfsm"
@@ -360,8 +360,32 @@ api.api_level = API_LEVEL
 api.id = script_id
 api.stage = stage
 
+-- what this run was granted, sorted, always containing "read". a script that
+-- can see this does something useful with a switched-off group (skip the
+-- write, log why, still hide what it came to hide) instead of dying on the
+-- first call. it is a report, not a handle: the check still happens in
+-- need_cap() on every call.
+api.caps = {}
+for c in pairs(CAPS) do api.caps[#api.caps + 1] = c end
+table.sort(api.caps)
+
+-- what the script itself declared in meta{ needs = ... }: parseable by a
+-- script that wants to compare its own request against what it got
+api.needs = {}
+
 local declared = {}
-function api.meta_set(k, v) declared[tostring(k)] = v end
+function api.meta_set(k, v)
+	k = tostring(k)
+	declared[k] = v
+	if k == "needs" then
+		local list = {}
+		for piece in (tostring(v) .. ","):gmatch("([^,]*),") do
+			local name = piece:gsub("^%s+", ""):gsub("%s+$", "")
+			if name ~= "" then list[#list + 1] = name end
+		end
+		api.needs = list
+	end
+end
 
 function api.log(fmt, ...)
 	local msg = select("#", ...) > 0 and string.format(fmt, ...) or tostring(fmt)

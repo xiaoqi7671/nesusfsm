@@ -19,6 +19,12 @@ MODULE_PROP_KEEP="$BACKUP_ROOT/module.prop.keep"
 # every file this module rewrites or reads at boot: treated as unsafe storage
 SAFE_LIST="config.txt sus_paths.txt sus_paths_loop.txt sus_maps.txt kstat_paths.txt open_redirect.txt uname.txt cmdline_or_bootconfig.txt scripts_postfs.txt scripts_bootcompleted.txt scripts_cron.txt"
 
+# state that belongs to the user's decisions rather than to the module's
+# runtime: an approval costs a review to redo, a capability switch costs a
+# decision. they go into the snapshot too, and they are md5-bound, so a
+# restored entry cannot silently apply to code it was not given for.
+STATE_SNAPSHOT_LIST="script_caps script_trust script_caps.log"
+
 banner() {
 	local dir="${1:-$MODDIR}"
 	local module_prop="$dir/module.prop"
@@ -158,15 +164,43 @@ compressor() {
 }
 
 snapshot_bases() {
-	# one base name per snapshot, oldest first
+	# one base name per snapshot, oldest first. the .meta glob stays for
+	# snapshots taken before the manifest moved inside the archive
 	{
 		for _m in "$BACKUP_ROOT"/*.meta; do
 			[ -f "$_m" ] && basename "$_m" .meta
+		done
+		for _a in "$BACKUP_ROOT"/*.tar.gz; do
+			[ -f "$_a" ] && basename "$_a" .tar.gz
 		done
 		for _d in "$BACKUP_ROOT"/snap-*/; do
 			[ -d "$_d" ] && basename "$_d"
 		done
 	} 2>/dev/null | sort -u
+}
+
+snapshot_meta_field() {
+	# snapshot_meta_field <base> <key> -> value, wherever the description lives
+	_b="$1"; _k="$2"
+	if [ -f "$BACKUP_ROOT/$_b.meta" ]; then
+		sed -n "s/^$_k=//p" "$BACKUP_ROOT/$_b.meta" 2>/dev/null | head -n1
+		return 0
+	fi
+	_m=""
+	if [ -f "$BACKUP_ROOT/$_b.tar.gz" ]; then
+		# the archive is capped at BACKUP_MAX_MB by config, so even a worst case
+		# read of the manifest decompresses a bounded amount and exits
+		if command -v busybox >/dev/null 2>&1; then
+			_m=$(busybox tar -xzOf "$BACKUP_ROOT/$_b.tar.gz" ./MANIFEST 2>/dev/null) ||
+				_m=$(busybox tar -xzOf "$BACKUP_ROOT/$_b.tar.gz" MANIFEST 2>/dev/null)
+		else
+			_m=$(tar -xzOf "$BACKUP_ROOT/$_b.tar.gz" ./MANIFEST 2>/dev/null) ||
+				_m=$(tar -xzOf "$BACKUP_ROOT/$_b.tar.gz" MANIFEST 2>/dev/null)
+		fi
+	elif [ -f "$BACKUP_ROOT/$_b/MANIFEST" ]; then
+		_m=$(cat "$BACKUP_ROOT/$_b/MANIFEST" 2>/dev/null)
+	fi
+	printf '%s\n' "$_m" | sed -n "s/^$_k=//p" | head -n1
 }
 
 snapshot_path() {
@@ -211,6 +245,13 @@ config_fingerprint() {
 				printf '%s\t' "${_s#$PERSISTENT_DIR/}"
 				_hash_one "$_s"
 			done
+		done
+		# a capability the user switched on, or an approval they gave, is a
+		# change worth a snapshot on its own
+		for _f in $STATE_SNAPSHOT_LIST; do
+			[ -f "$STATE_DIR/$_f" ] || continue
+			printf '.state/%s\t' "$_f"
+			_hash_one "$STATE_DIR/$_f"
 		done
 	} 2>/dev/null | { _h=$(_hasher); case "$_h" in md5sum) md5sum ;; cksum) cksum ;; *) cat ;; esac; } | cut -d' ' -f1
 }
@@ -329,6 +370,8 @@ _snapshot_configs_body() {
 	_stage="$BACKUP_ROOT/.stage.$$"
 	rm -rf "$_stage"
 	mkdir -p "$_stage" || return 1
+	# created up front so a snapshot always has one, whatever happens below
+	: > "$_stage/MANIFEST"
 
 	for _f in $SAFE_LIST; do
 		[ -f "$PERSISTENT_DIR/$_f" ] && cp -f "$PERSISTENT_DIR/$_f" "$_stage/" 2>/dev/null
@@ -353,7 +396,25 @@ _snapshot_configs_body() {
 		mkdir -p "$_stage/.webui_config" 2>/dev/null
 		cp -f "$PERSISTENT_DIR/.webui_config/custom.css" "$_stage/.webui_config/" 2>/dev/null
 	fi
+	for _sf in $STATE_SNAPSHOT_LIST; do
+		[ -f "$STATE_DIR/$_sf" ] || continue
+		mkdir -p "$_stage/.state" 2>/dev/null
+		cp -f "$STATE_DIR/$_sf" "$_stage/.state/" 2>/dev/null
+	done
 	[ -f "$MODDIR/module.prop" ] && cp -f "$MODDIR/module.prop" "$_stage/" 2>/dev/null
+
+	# what this snapshot is goes inside it, as the first entry, instead of
+	# sitting next to it: one file per snapshot, and copying the archive
+	# somewhere else no longer loses the reason it was taken
+	_mtime=$(date 2>/dev/null)
+	_mver=$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null)
+	_mcount=$(find "$_stage" -type f 2>/dev/null | wc -l | tr -d ' ')
+	_manifest() {
+		# _manifest <format>
+		printf 'reason=%s\nhash=%s\ntime=%s\nformat=%s\nversion=%s\nfiles=%s\n' \
+			"$_reason" "$_hash" "$_mtime" "$1" "$_mver" "$_mcount" > "$_stage/MANIFEST"
+	}
+	_manifest tar.gz
 
 	_comp=$(compressor)
 	_out=""
@@ -367,16 +428,12 @@ _snapshot_configs_body() {
 
 	if [ -z "$_out" ]; then
 		# no compressor available: keep an uncompressed directory snapshot
+		_manifest dir
 		rm -rf "$BACKUP_ROOT/$_base"
 		mv "$_stage" "$BACKUP_ROOT/$_base" 2>/dev/null || { rm -rf "$_stage"; return 1; }
 		_out="$BACKUP_ROOT/$_base"
 	fi
 	rm -rf "$_stage"
-
-	printf 'reason=%s\nhash=%s\ntime=%s\nformat=%s\nversion=%s\n' \
-		"$_reason" "$_hash" "$(date 2>/dev/null)" \
-		"$([ -d "$_out" ] && echo dir || echo tar.gz)" \
-		"$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null)" > "$BACKUP_ROOT/$_base.meta"
 
 	echo "$_hash" > "$STATE_DIR/last_backup_hash"
 	[ -n "$(date +%s 2>/dev/null)" ] && date +%s > "$STATE_DIR/last_backup_time"
@@ -397,8 +454,8 @@ list_backups() {
 		_p=$(snapshot_path "$_b")
 		_tag=""
 		[ "$_b" = "$_latest" ] && _tag=" (latest)"
-		_reason=$(sed -n 's/^reason=//p' "$BACKUP_ROOT/$_b.meta" 2>/dev/null)
-		_time=$(sed -n 's/^time=//p' "$BACKUP_ROOT/$_b.meta" 2>/dev/null)
+		_reason=$(snapshot_meta_field "$_b" reason)
+		_time=$(snapshot_meta_field "$_b" time)
 		printf '%s\t%s\t%s\t%s%s\n' "$_b" "$(du -sh "$_p" 2>/dev/null | cut -f1)" "${_reason:-?}" "${_time:-?}" "$_tag"
 	done
 	[ "$_any" = "0" ] && echo "[*] no snapshots yet"
@@ -416,8 +473,8 @@ list_backups_json() {
 	printf '['
 	for _b in $(snapshot_bases); do
 		_p=$(snapshot_path "$_b")
-		_reason=$(_json_str "$(sed -n 's/^reason=//p' "$BACKUP_ROOT/$_b.meta" 2>/dev/null)")
-		_time=$(_json_str "$(sed -n 's/^time=//p' "$BACKUP_ROOT/$_b.meta" 2>/dev/null)")
+		_reason=$(_json_str "$(snapshot_meta_field "$_b" reason)")
+		_time=$(_json_str "$(snapshot_meta_field "$_b" time)")
 		_size=$(_json_str "$(du -sh "$_p" 2>/dev/null | cut -f1)")
 		_kind=tar.gz
 		[ -d "$_p" ] && _kind=dir
@@ -434,7 +491,7 @@ backup_status_json() {
 	_used=$(_json_str "$(du -sh "$BACKUP_ROOT" 2>/dev/null | cut -f1)")
 	_latest=$(latest_backup)
 	_lreason=""
-	[ -n "$_latest" ] && _lreason=$(_json_str "$(sed -n 's/^reason=//p' "$BACKUP_ROOT/$_latest.meta" 2>/dev/null)")
+	[ -n "$_latest" ] && _lreason=$(_json_str "$(snapshot_meta_field "$_latest" reason)")
 	_keepstate=missing
 	module_prop_intact "$MODULE_PROP_KEEP" && _keepstate=intact
 	printf '{"count":%s,"used":"%s","keep":%s,"max_age":%s,"max_mb":%s,"auto":%s,"interval":%s,"min_interval":%s,"boot_stage":"%s","prop_keep":"%s","latest":"%s","latest_reason":"%s","root":"%s"}\n' \
@@ -499,6 +556,17 @@ _restore_body() {
 	extract_snapshot "$_path" "$_tmp" || { rm -rf "$_tmp"; echo "[x] cannot read $_base"; return 1; }
 
 	echo "[*] restoring from $_base"
+	# a script that exists in the snapshot but not on disk is about to come
+	# back. it comes back with its approval, which is correct (both are from the
+	# same moment) but nobody expects it, so it gets said out loud
+	_revived=""
+	if [ -d "$_tmp/scripts/user" ]; then
+		for _s in "$_tmp/scripts/user"/*.lua; do
+			[ -f "$_s" ] || continue
+			[ -f "$PERSISTENT_DIR/scripts/user/$(basename "$_s")" ] ||
+				_revived="$_revived $(basename "$_s")"
+		done
+	fi
 	for _f in $SAFE_LIST; do
 		[ -f "$_tmp/$_f" ] && { cp -f "$_tmp/$_f" "$PERSISTENT_DIR/$_f" 2>/dev/null && echo "[+] $_f"; }
 	done
@@ -509,7 +577,21 @@ _restore_body() {
 		mkdir -p "$PERSISTENT_DIR/.webui_config"
 		cp -f "$_tmp/.webui_config/custom.css" "$PERSISTENT_DIR/.webui_config/" && echo "[+] .webui_config/custom.css"
 	}
+	# approvals and capability switches are restored with the snapshot they were
+	# taken in. both are bound to md5, so an entry can only ever apply to the
+	# code that came out of the same archive
+	if [ -d "$_tmp/.state" ]; then
+		mkdir -p "$STATE_DIR" 2>/dev/null
+		for _sf in $STATE_SNAPSHOT_LIST; do
+			[ -f "$_tmp/.state/$_sf" ] || continue
+			cp -f "$_tmp/.state/$_sf" "$STATE_DIR/$_sf" 2>/dev/null && echo "[+] .state/$_sf"
+		done
+	fi
 	rm -rf "$_tmp"
+	if [ -n "$_revived" ]; then
+		echo "[!] came back from this snapshot:$_revived"
+		echo "[!] their approvals came back with them - check them in UserHub"
+	fi
 	echo "[+] restore done - run 'nesusfsm --reload' to apply"
 }
 

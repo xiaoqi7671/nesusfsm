@@ -290,10 +290,124 @@
 }
 
 /* capability switches in the script info dialog */
+.caps-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
 .caps-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     font-size: 0.9rem;
+}
+
+.caps-label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.caps-note {
+    font-size: 0.72rem;
+    opacity: 0.65;
+}
+
+.caps-note.muted {
+    opacity: 0.4;
+}
+
+.caps-warn {
+    color: var(--md-sys-color-error, #b3261e);
+    opacity: 1;
+}
+
+/* one row per capability group in the consent dialog */
+.review-caps {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 8px 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.review-caps-title {
+    margin: 0;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.review-caps-hint {
+    margin: 0;
+    font-size: 0.72rem;
+    opacity: 0.65;
+}
+
+.cap-consent-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.cap-consent-row.unknown {
+    opacity: 0.9;
+    cursor: default;
+}
+
+.cap-consent-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.cap-consent-name {
+    font-weight: 600;
+}
+
+.cap-consent-name code {
+    font-weight: 400;
+    opacity: 0.6;
+    font-size: 0.78em;
+}
+
+.cap-consent-note {
+    font-size: 0.72rem;
+    opacity: 0.7;
+}
+
+.cap-consent-note.warn {
+    color: var(--md-sys-color-error, #b3261e);
+    opacity: 1;
+}
+
+.cap-risk {
+    font-size: 0.68rem;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid currentColor;
+    margin-left: 4px;
+}
+
+.cap-risk.risk-low {
+    opacity: 0.6;
+}
+
+.cap-risk.risk-medium {
+    opacity: 0.85;
+}
+
+.cap-risk.risk-high {
+    color: var(--md-sys-color-error, #b3261e);
+}
+
+.review-risk {
+    margin: 0 0 6px;
+    font-size: 0.8rem;
+    opacity: 0.75;
 }

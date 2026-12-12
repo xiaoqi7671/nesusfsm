@@ -199,4 +199,21 @@
     <string name="caps_no_needs">The author declared no requirement; read-only is always allowed.</string>
     <string name="caps_consent">The author says this script cannot work without: %s. Allow it for this script?</string>
     <string name="userhub_missing_caps">needs %s</string>
+    <string name="caps_stale">This script changed after you set its capabilities, so it is back on the defaults until you confirm them again.</string>
+    <string name="caps_bundled_fixed">Shipped script: its capabilities belong to the module, not to this switch. Turn off its stage instead.</string>
+    <string name="caps_author_wants">the author declared it</string>
+    <string name="caps_author_unwanted">not requested by the author</string>
+    <string name="caps_granted">already allowed</string>
+    <string name="caps_undeclared">used but not declared in needs</string>
+    <string name="caps_declared_no_call">declared, but no matching call was found in the code</string>
+    <string name="caps_unknown_group">this core does not know the group %s, so the script will refuse to run</string>
+    <string name="caps_consent_title">What it wants to use</string>
+    <string name="caps_evidence">line %s</string>
+    <string name="caps_risk_low">low</string>
+    <string name="caps_risk_medium">medium</string>
+    <string name="caps_risk_high">high</string>
+    <string name="caps_risk">risk %s</string>
+    <string name="caps_choose_hint">Tick the groups to allow, then confirm. Cancelling changes nothing.</string>
+    <string name="caps_review_risk">risk %s</string>
+    <string name="userhub_caps_stale">permissions to confirm</string>
 </resources>

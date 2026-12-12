@@ -108,6 +108,7 @@ async function listScripts() {
         tags: ((s.meta && s.meta.tags) || '').split(',').map(t => t.trim()).filter(Boolean),
         mtime: Number(s.mtime) || 0,
         caps: s.caps || '',
+        capsStale: !!s.caps_stale,
         needs: (s.meta && s.meta.needs) || '',
     }));
 
@@ -422,18 +423,36 @@ async function applyStageState(switchEl, itemEl, name, stageFile, state) {
 }
 
 /**
- * Run a script. A user script only runs once this exact content was approved:
- * the first attempt shows the static review (what it can reach) and asks.
+ * Run a script. A user script only runs once this exact content was approved,
+ * and after the groups it declares were ticked: the first attempt (or the first
+ * one after the file changed) shows the static review plus one switch per
+ * group, with the lines that would use it.
  * @param {object} script
  */
 async function runScriptCard(script) {
-    // importing is not trusting, and approving is not allowing: the file needs
-    // its own approval, and the capability groups it declares need to be on
-    if (script.scope !== 'bundled' && !script.approved) {
-        const review = await exec(`sh ${moduleDirectory}/nesusfsm.sh --review "${script.path}"`);
-        const text = (review.stdout || '') + (review.stderr || '');
-        const approved = await new Promise((resolve) => {
-            showReviewDialog(script, text || getString('userhub_review_failed'), async () => {
+    if (script.scope !== 'bundled' && (!script.approved || script.capsStale || missingCaps(script).length)) {
+        const ok = await reviewAndConsent(script, { approve: !script.approved });
+        if (!ok) return;
+    }
+    return runNesusfsm('--run-script', script.path);
+}
+
+/**
+ * One dialog for "may I look at this and let it run": the static report, the
+ * capability groups that matter for it, and one switch per group. Approving and
+ * granting happen together because the user is looking at one screen, but
+ * nothing is granted that was not ticked, and cancelling changes nothing at all.
+ * @param {object} script
+ * @param {{approve?: boolean}} opts
+ * @returns {Promise<boolean>}
+ */
+async function reviewAndConsent(script, opts = {}) {
+    const { text, data } = await reviewScript(script);
+    const granted = capsOf(script);
+    return new Promise((resolve) => {
+        showReviewDialog(script, text, { data, granted, choose: true }, async (selected) => {
+            let ok = true;
+            if (opts.approve && !script.approved) {
                 const res = await exec(`sh ${moduleDirectory}/nesusfsm.sh --approve "${script.path}"`);
                 if (res.errno !== 0) {
                     showPrompt(getString('userhub_approve_failed'), false);
@@ -441,34 +460,14 @@ async function runScriptCard(script) {
                     return;
                 }
                 script.approved = true;
-                markScriptsDirty();
-                resolve(true);
-            }, () => resolve(false));
-        });
-        if (!approved) return;
-    }
-
-    if (!(await ensureCaps(script))) return;
-    return runNesusfsm('--run-script', script.path);
-}
-
-/**
- * Ask before handing a script the capability groups it says it cannot run
- * without. Declaring a need is not a grant: the user confirms, and the same
- * report that explains what the script does is shown with it.
- * @param {object} script
- * @returns {Promise<boolean>} true when nothing was missing or the user agreed
- */
-async function ensureCaps(script) {
-    const missing = missingCaps(script);
-    if (!missing.length) return true;
-
-    const review = await exec(`sh ${moduleDirectory}/nesusfsm.sh --review "${script.path}"`);
-    const report = getString('caps_consent', missing.join(', ')) + '\n\n' + ((review.stdout || '') + (review.stderr || ''));
-    return new Promise((resolve) => {
-        showReviewDialog(script, report, async () => {
-            const ok = await setScriptCaps(script.name, capsOf(script).concat(missing));
-            if (!ok) showPrompt(getString('global_save_fail'), false);
+            }
+            const wanted = ['read'].concat(CAP_KEYS.filter(k => selected.includes(k)));
+            const before = ['read'].concat(granted.filter(c => CAP_KEYS.includes(c)));
+            if (wanted.join(',') !== before.join(',')) {
+                if (!(await setScriptCaps(script.path, wanted))) ok = false;
+                script.caps = wanted.join(',');
+                script.capsStale = false;
+            }
             markScriptsDirty();
             resolve(ok);
         }, () => resolve(false));
@@ -476,19 +475,89 @@ async function ensureCaps(script) {
 }
 
 /**
- * Modal with the review report. Nothing is approved unless the user presses
- * the confirm button, and the confirmation is bound to this file's hash.
+ * The static report, twice: as text for the reader, as JSON so the dialog can
+ * build one row per capability group instead of asking one blanket question.
+ * @param {object} script
+ * @returns {Promise<{text: string, data: object|null}>}
+ */
+async function reviewScript(script) {
+    const [plain, json] = await Promise.all([
+        exec(`sh ${moduleDirectory}/nesusfsm.sh --review "${script.path}"`),
+        exec(`sh ${moduleDirectory}/nesusfsm.sh --review "${script.path}" --json`),
+    ]);
+    let data = null;
+    try {
+        data = JSON.parse(json.stdout || 'null');
+    } catch (err) {
+        console.warn('review json unreadable:', err);
+    }
+    return { text: (plain.stdout || '') + (plain.stderr || ''), data };
+}
+
+/**
+ * The groups worth a row in the consent dialog: what the script declared, what
+ * it actually uses, and what the user already allowed. Unknown names get a row
+ * too - a script asking for a group this core does not have must not fail
+ * silently on the first boot.
+ * @param {object|null} data review json
+ * @param {string[]} granted
+ * @returns {Array<object>}
+ */
+function consentRows(data, granted) {
+    const used = new Map();
+    ((data && data.groups) || []).forEach(g => {
+        if (g.group && g.group !== 'read') used.set(g.group, g);
+    });
+    const declared = String((data && data.needs) || '').split(',').filter(Boolean);
+    const order = [];
+    [...CAP_KEYS, ...declared, ...used.keys()].forEach(k => {
+        if (!order.includes(k)) order.push(k);
+    });
+    return order.map(key => {
+        const info = used.get(key) || null;
+        return {
+            key,
+            known: CAP_KEYS.includes(key),
+            used: !!info,
+            declared: declared.includes(key),
+            granted: granted.includes(key),
+            risk: (info && info.risk) || CAP_RISK[key] || 'high',
+            lines: (info && info.lines) || [],
+            calls: (info && info.calls) || '',
+            name: (info && info.name) || key,
+        };
+    }).filter(r => (r.known && (r.declared || r.used || r.granted)) || (!r.known && r.declared));
+}
+
+/**
+ * Modal with the review report. A row per capability group, each with its
+ * weight and the lines that use it; the confirm button hands back the groups
+ * that are still switched on.
  * @param {object} script
  * @param {string} report
- * @param {Function} onConfirm
+ * @param {{data?: object|null, granted?: string[], choose?: boolean}} opts
+ * @param {Function} onConfirm receives the ticked group names
+ * @param {Function} [onCancel]
  */
-function showReviewDialog(script, report, onConfirm, onCancel) {
+function showReviewDialog(script, report, opts, onConfirm, onCancel) {
+    const data = opts && opts.data;
+    const granted = (opts && opts.granted) || [];
+    const rows = (opts && opts.choose) ? consentRows(data, granted) : [];
+    const risk = (data && data.risk) || 'none';
+
     const overlay = document.createElement('div');
     overlay.className = 'review-overlay';
     overlay.innerHTML = `
         <div class="review-dialog">
             <h2>${getString('userhub_review_title', script.name)}</h2>
             <p class="review-hint">${getString('userhub_review_hint')}</p>
+            ${data ? `<p class="review-risk">${getString('caps_review_risk', getString(RISK_KEY[risk] || 'caps_risk_low'))}</p>` : ''}
+            ${rows.length ? `
+            <div class="review-caps">
+                <p class="review-caps-title">${getString('caps_consent_title')}</p>
+                ${rows.map(r => consentRowHtml(r)).join('')}
+                <p class="review-caps-hint">${getString('caps_choose_hint')}</p>
+            </div>` : ''}
             <pre class="review-body"></pre>
             <div class="review-actions">
                 <md-outlined-button class="review-cancel">${getString('global_cancel')}</md-outlined-button>
@@ -501,10 +570,43 @@ function showReviewDialog(script, report, onConfirm, onCancel) {
         if (onCancel) onCancel();
     };
     overlay.querySelector('.review-ok').onclick = () => {
+        const picked = [...overlay.querySelectorAll('input.cap-consent:checked')].map(i => i.dataset.group);
         overlay.remove();
-        onConfirm();
+        onConfirm(picked);
     };
     document.body.appendChild(overlay);
+}
+
+/** One capability row inside the consent dialog. */
+function consentRowHtml(row) {
+    const riskText = getString('caps_risk', getString(RISK_KEY[row.risk] || 'caps_risk_high'));
+    const evidence = row.lines.length
+        ? getString('caps_evidence', row.lines.slice(0, 6).join(', ')) + (row.calls ? ` · ${row.calls}()` : '')
+        : '';
+    if (!row.known) {
+        return `<div class="cap-consent-row unknown">
+            <span class="cap-consent-name">${row.key}</span>
+            <span class="cap-consent-note warn">${getString('caps_unknown_group', row.key)}</span>
+        </div>`;
+    }
+    // "declared but no call found" is worth saying: a script can declare a group
+    // and use it through a helper this scanner cannot see, and a user who reads
+    // "no matching call" stops expecting the report to be exhaustive
+    const note = row.declared
+        ? (row.lines.length ? evidence : getString('caps_declared_no_call'))
+        : (row.granted ? getString('caps_granted') : [getString('caps_undeclared'), evidence].filter(Boolean).join(' · '));
+    // nothing is pre-ticked except what the author declared or the user already
+    // allowed: a group used without being declared stays off, so the run fails
+    // where it would have used it instead of quietly writing the config
+    const checked = row.declared || row.granted ? 'checked' : '';
+    return `<label class="cap-consent-row${row.declared ? '' : ' undeclared'}">
+        <input type="checkbox" class="cap-consent" data-group="${row.key}" ${checked}>
+        <span class="cap-consent-body">
+            <span class="cap-consent-name">${row.name} <code>${row.key}</code>
+                <span class="cap-risk risk-${row.risk}">${riskText}</span></span>
+            <span class="cap-consent-note${row.declared ? '' : ' warn'}">${note}</span>
+        </span>
+    </label>`;
 }
 
 /**
@@ -527,6 +629,7 @@ function buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastR
                 <h2>${displayTitle}</h2>
                 ${title ? `<span class="script-filename">${name}</span>` : ''}
                 ${(script.scope !== 'bundled' && !script.approved) ? `<span class="script-untrusted">${getString('userhub_unapproved')}</span>` : ''}
+                ${script.capsStale ? `<span class="script-untrusted">${getString('userhub_caps_stale')}</span>` : ''}
                 ${missingCaps(script).length ? `<span class="script-untrusted">${getString('userhub_missing_caps', missingCaps(script).join(', '))}</span>` : ''}
             </div>
         </div>
@@ -824,12 +927,7 @@ function openScriptInfo(script) {
     scratchEl.value = script.scratch || 'run';
 
     const haveCaps = capsOf(script);
-    const capSwitches = {};
-    CAP_KEYS.forEach(key => {
-        const el = document.getElementById(`cap-${key}`);
-        capSwitches[key] = el;
-        el.selected = haveCaps.includes(key);
-    });
+    const capSwitches = renderCapRows(script);
 
     // what the author declared, and what that means right now
     const needs = String(script.needs || '').split(',').filter(Boolean);
@@ -837,6 +935,19 @@ function openScriptInfo(script) {
     needsHint.textContent = needs.length
         ? getString('caps_needs', needs.join(', '))
         : getString('caps_no_needs');
+
+    // a grant belongs to one version of the file: once it changed, the switches
+    // are back on the defaults and the dialog says why, instead of looking like
+    // the user's own choice
+    const staleHint = document.getElementById('caps-stale-hint');
+    staleHint.hidden = !script.capsStale;
+    staleHint.textContent = script.capsStale ? getString('caps_stale') : '';
+
+    // a shipped script's capabilities are part of the module: shown, not editable
+    document.getElementById('caps-fixed-hint').hidden = script.scope !== 'bundled';
+    if (script.scope === 'bundled') {
+        Object.values(capSwitches).forEach(sw => { sw.disabled = true; });
+    }
 
     dialog.show();
 
@@ -859,7 +970,8 @@ function openScriptInfo(script) {
         };
 
         const capsWanted = ['read'].concat(CAP_KEYS.filter(k => capSwitches[k].selected));
-        const capsChanged = capsWanted.join(',') !== ['read'].concat(haveCaps.filter(c => CAP_KEYS.includes(c))).join(',');
+        const capsChanged = script.scope !== 'bundled'
+            && capsWanted.join(',') !== ['read'].concat(haveCaps.filter(c => CAP_KEYS.includes(c))).join(',');
 
         dialog.close();
         let ok = true;
@@ -867,7 +979,7 @@ function openScriptInfo(script) {
             if (String(current[key]) === String(wanted[key])) continue;
             if (!(await setScriptMeta(script.name, key, wanted[key]))) ok = false;
         }
-        if (capsChanged && !(await setScriptCaps(script.name, capsWanted))) ok = false;
+        if (capsChanged && !(await setScriptCaps(script.path, capsWanted))) ok = false;
         if (ok) {
             showPrompt(getString('global_saved', script.name));
         } else {
@@ -875,6 +987,36 @@ function openScriptInfo(script) {
         }
         deferredRefresh();
     };
+}
+
+/**
+ * Fill the capability section of the info dialog: one switch per group, with a
+ * note saying whether the author asked for it. A group the author did not ask
+ * for can still be switched on, it is just labelled as the user's own decision.
+ * @param {object} script
+ * @returns {Record<string, Element>} switches by group name
+ */
+function renderCapRows(script) {
+    const host = document.getElementById('caps-rows');
+    const have = capsOf(script);
+    const needs = String(script.needs || '').split(',').filter(Boolean);
+    host.innerHTML = '';
+    const switches = {};
+    CAP_KEYS.forEach(key => {
+        const wanted = needs.includes(key);
+        const row = document.createElement('div');
+        row.className = 'caps-row';
+        row.innerHTML = `
+            <span class="caps-label">${getString(CAP_LABEL[key])}
+                <span class="caps-note${wanted ? '' : ' muted'}">${getString(wanted ? 'caps_author_wants' : 'caps_author_unwanted')}</span>
+            </span>
+            <md-switch icons id="cap-${key}"></md-switch>`;
+        host.appendChild(row);
+        const sw = row.querySelector('md-switch');
+        sw.selected = have.includes(key);
+        switches[key] = sw;
+    });
+    return switches;
 }
 
 async function openScriptEditor(name) {
@@ -933,14 +1075,16 @@ function luaEsc(value) {
 }
 
 /**
- * Allow or revoke capability groups for one script.
- * @param {string} name
+ * Allow or revoke capability groups for one script. The path is passed, not the
+ * name: the shell side decides whether a path may be changed at all (a shipped
+ * script may not), and the record it writes is bound to the file's md5.
+ * @param {string} path
  * @param {string[]} caps
  * @returns {Promise<boolean>}
  */
-function setScriptCaps(name, caps) {
+function setScriptCaps(path, caps) {
     return new Promise((resolve) => {
-        const child = spawn("sh", [`${moduleDirectory}/nesusfsm.sh`, "--set-script-caps", `${scriptsDir}/user/${name}`, caps.join(',')]);
+        const child = spawn("sh", [`${moduleDirectory}/nesusfsm.sh`, "--set-script-caps", path, caps.join(',')]);
         child.on('exit', (code) => resolve(code === 0));
         child.on('error', () => resolve(false));
     });
@@ -948,6 +1092,19 @@ function setScriptCaps(name, caps) {
 
 /** Capability groups the user can switch, in display order. */
 const CAP_KEYS = ['kernel', 'config', 'files'];
+
+/** Which i18n string labels each group. */
+const CAP_LABEL = { kernel: 'cap_kernel', config: 'cap_config', files: 'cap_files' };
+
+/**
+ * How bad each group is, mirroring the review: kernel is what the module is for,
+ * config outlives the run, files deletes what the user cannot get back.
+ * @type {Record<string, string>}
+ */
+const CAP_RISK = { kernel: 'low', config: 'medium', files: 'high' };
+
+/** review risk word -> i18n key */
+const RISK_KEY = { low: 'caps_risk_low', medium: 'caps_risk_medium', high: 'caps_risk_high' };
 
 /**
  * @param {object} script
@@ -1040,32 +1197,29 @@ async function importScript() {
     showPrompt(getString('userhub_imported', name));
     deferredRefresh();
 
-    // importing is not trusting: show what the file can do and let the user
-    // decide. cancelling keeps the file, it just never runs.
-    const review = await exec(`sh ${moduleDirectory}/nesusfsm.sh --review "${dest}"`);
-    const imported = { name, path: dest, scope: 'user', approved: false, caps: 'read,kernel', needs: '' };
-    showReviewDialog(imported, (review.stdout || '') + (review.stderr || ''), async () => {
-        const res = await exec(`sh ${moduleDirectory}/nesusfsm.sh --approve "${dest}"`);
-        if (res.errno !== 0) {
-            showPrompt(getString('userhub_approve_failed'), false);
-            return;
+    // importing is not trusting: show what the file can do, which groups it asks
+    // for, and how bad each of those is - then let the user tick them. cancelling
+    // keeps the file, it just never runs.
+    const list = await exec(`sh ${moduleDirectory}/nesusfsm.sh --scripts-json`);
+    let imported = { name, path: dest, scope: 'user', approved: false, caps: 'read,kernel', capsStale: false, needs: '' };
+    try {
+        const found = JSON.parse(list.stdout || '[]').find(x => x.file === name);
+        if (found) {
+            imported = {
+                name,
+                path: found.path || dest,
+                scope: 'user',
+                approved: false,
+                caps: found.caps || 'read,kernel',
+                capsStale: !!found.caps_stale,
+                needs: (found.meta && found.meta.needs) || '',
+            };
         }
-        imported.approved = true;
-        // the imported file may declare needs of its own: ask now, not on the
-        // first boot where the failure would look like a broken script
-        const list = await exec(`sh ${moduleDirectory}/nesusfsm.sh --scripts-json`);
-        try {
-            const found = JSON.parse(list.stdout || '[]').find(x => x.file === name);
-            if (found) {
-                imported.caps = found.caps || 'read,kernel';
-                imported.needs = (found.meta && found.meta.needs) || '';
-                await ensureCaps(imported);
-            }
-        } catch (err) {
-            console.warn('could not read the imported script metadata:', err);
-        }
-        deferredRefresh();
-    });
+    } catch (err) {
+        console.warn('could not read the imported script metadata:', err);
+    }
+    await reviewAndConsent(imported, { approve: true });
+    deferredRefresh();
 }
 
 export function mount() {

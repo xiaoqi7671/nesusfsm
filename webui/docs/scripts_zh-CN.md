@@ -57,6 +57,7 @@ main()
 | `util.*` | `trim`、`split`、`join`、`read_lines`、`write_lines` 等 | 什么都不动 |
 | `log` / `warn` | 往运行日志写一行 | 只写日志 |
 | `core.id` / `core.dir` / `core.version` | 当前脚本的身份信息 | 什么都不动 |
+| `core.caps` / `core.needs` | 这一轮被允许的组 / 脚本自己声明的组 | 什么都不动 |
 
 可写的列表只有 `sus_paths`、`sus_paths_loop`、`sus_maps`、`kstat_paths`、
 `open_redirect` 五个。别的名字——包括脚本注册表文件、以及任何带 `/` 或 `..`
@@ -102,8 +103,19 @@ main()
 放不放是用户点的，沙箱执行的也正是用户点的那个结果。脚本声明了需要、但用户没允许，
 就在**第一行之前**被拒绝——跑一半比不跑更糟——错误信息会指名缺哪一组。
 
-导入一个声明了 needs 的脚本会多一次确认，附的还是同一份审查报告。把某一组重新关掉，
-走的也是这个对话框。
+needs 也要过审核，而且带着危险度：内核那组是低（模块本身就是干这个的），
+写入配置是中（重启还活着），删除文件是高（删了拿不回来）。导入或首次运行时会逐组
+列出它要用到的函数名和行号，你勾哪组才给哪组，不勾就是不给——不是“点一下确认”就
+把所有声明一起放行。脚本用了某一组却没在 needs 里声明，审查会标出来，那一组也默认
+不勾：让它在真正用到的地方失败，而不是悄悄改掉你的配置。
+
+脚本自己能看见被允许了什么：`core.caps` 是当前允许的组名数组，`core.needs` 是它自己
+声明的那些。用户关掉配置那组时，好脚本会跳过写入、打一行日志继续干活，而不是整段崩掉。
+
+能力开关和文件的 md5 绑定：脚本内容一变，记录作废，回落到默认的 `read,kernel`，
+卡片上标“权限待确认”。作者发个新版本不该继承旧版本的用户授权。
+
+自带的五个脚本，能力属于模块本身，界面上只读、不可改。不想让它跑就关掉它的执行时机。
 
 ## 授权
 
@@ -134,8 +146,15 @@ scratch，授权保留，因为代码一个字节都没变。
 声明 `backup = "off"`。后者会出现在审查报告里，因为“这个脚本不受保护”是用户该在
 授权前就看到的事，而不是恢复之后才发现。
 
-恢复会把同一批文件放回去。授权表和能力开关存在 `.state` 里，**不**在快照中：
-恢复之后它们保持现在的样子，不是当时的。
+授权表（`script_trust`）和能力开关（`script_caps`）也在里面，连同它们的变更日志：
+这两样是你的决定，重做一遍要重新审一遍代码。两者都绑 md5，所以恢复出来的记录只可能
+匹配同一份压缩包里出来的代码，不会张冠李戴。
+
+恢复会把同一批文件放回去。授权跟着回来，这是对的（两边来自同一时刻），但没人会想到，
+所以恢复的输出会点名列出来：“这些脚本是从这份快照回来的，它们的授权也回来了”。
+
+一份快照就是一个 `.tar.gz`，说明文件 `MANIFEST` 在里面，不再有并排的 `.meta`；
+拷走一个文件也不会丢“这是什么时候、为什么打的”。
 
 ## 阶段与预算
 
@@ -156,6 +175,9 @@ su -c 'nesusfsm --review /data/adb/nesusfsm/scripts/user/x.lua'
 su -c 'nesusfsm --approve /data/adb/nesusfsm/scripts/user/x.lua'
 su -c 'nesusfsm --revoke  /data/adb/nesusfsm/scripts/user/x.lua'
 su -c 'nesusfsm --set-script-meta <file> name "新标题"'
+su -c 'nesusfsm --script-caps /data/adb/nesusfsm/scripts/user/x.lua'
+su -c 'nesusfsm --set-script-caps /data/adb/nesusfsm/scripts/user/x.lua read,kernel,config'
+su -c 'nesusfsm --caps-log 20'                   # 谁在什么时候改过权限
 su -c 'nesusfsm --run-script /data/adb/nesusfsm/scripts/user/x.lua'
 su -c 'nesusfsm --purge-legacy'                  # 清掉旧的 .sh
 ```

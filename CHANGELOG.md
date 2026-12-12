@@ -1,5 +1,60 @@
 # Changelog
 
+## [v2.1.0]
+
+The capability model grows the missing half: a grant now belongs to the content
+it was given for, `needs` is graded and reviewed per group instead of confirmed
+in bulk, and both the approvals and the switches travel with a snapshot.
+
+### Added
+
+- **`core.caps` and `core.needs`**: a script can read the groups this run was
+  allowed and the groups it declared, so it can do less on purpose (skip the
+  write, log why) instead of dying on the first call. A report, not a handle:
+  the check still happens on every call. Core `1.3.0.0`
+- **`needs` is graded**: `kernel` low, `config` medium, `files` high, shown with
+  the function names and line numbers that use each group. A group used but not
+  declared is called out and stays unticked, so the run fails where it would
+  have reached instead of writing the config quietly
+- **`--caps-log [n]`** and `$STATE_DIR/script_caps.log`: every capability change
+  as `time`, script, `old -> new`, user. Capped at 200 lines
+- **snapshots carry the decisions**: `script_trust`, `script_caps` and their log
+  are inside a snapshot and restored with it. Both are md5-bound, so a restored
+  entry can only match code that came out of the same archive. A restore names
+  the scripts it revived
+- shipped scripts have fixed capabilities (`clean-markers` is `read,kernel,files`
+  because it deletes the susfs markers): the gear button shows them read-only,
+  and `--set-script-caps` refuses them. The lever for one you do not want is its
+  stage, not half a permission
+
+### Security
+
+- **a grant is bound to the file's md5** (`.state/script_caps` is now
+  `<file> <md5> <caps>`). Before this, the record was keyed by file name alone:
+  an author could replace a low-privilege script with a high-privilege one and it
+  kept whatever the user had allowed the old version. Records in the old format,
+  and records whose md5 no longer matches, now fall back to `read,kernel` and the
+  card says "permissions to confirm"
+- **the review no longer misses `core.x()` / `env.x()`**: a call behind a dot was
+  skipped, so `core.add(...)` and `env.remove(...)` reached the same functions as
+  the bare form while never appearing in the report the user approves
+
+### Changed
+
+- a snapshot is one `.tar.gz` again: the description moved inside as `MANIFEST`,
+  no sidecar `.meta`. Snapshots taken before this keep working through their
+  sidecar
+- the snapshot fingerprint includes the three `.state` files, so switching a
+  capability on is itself a change worth a snapshot
+- the consent dialog asks per group with evidence, not once for everything; the
+  gear dialog labels a group the author never asked for, and shows a read-only
+  note on shipped scripts
+
+### Fixed
+
+- `clean-markers` used `remove()` while declaring `needs = "kernel"`, which would
+  have been refused the moment files was off by default
+
 ## [v2.0.0]
 
 The first release of the 2.0 script system. User scripts are Lua, run by the

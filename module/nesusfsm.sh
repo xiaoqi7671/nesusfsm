@@ -27,7 +27,7 @@ versionCode=$(grep versionCode $MODDIR/module.prop | sed 's/versionCode=//g' )
 
 # machine-readable modes must emit nothing but JSON on stdout
 case "$1" in
-	--backups-json|--backup-status-json|--scripts-json|--review|--meta|--set-config|--set-script-meta|--script-caps) NO_BANNER=1 ;;
+	--backups-json|--backup-status-json|--scripts-json|--review|--meta|--set-config|--set-script-meta|--script-caps|--caps-log) NO_BANNER=1 ;;
 esac
 
 [ -z "$WEBUI_QUIET" ] && [ "${NO_BANNER:-0}" != "1" ] && banner
@@ -159,12 +159,16 @@ run_lua_script() {
 	# first call would run half of it, and the half that ran is the half the
 	# user did not want
 	_caps=$(caps_of "$_script")
+	# a grant that no longer matches the file on disk is not carried over; say
+	# so once, here, so a switched-off group is never mistaken for a bug
+	caps_stale "$_script" && \
+		echo "[!] $(basename "$_script") changed since you set its capabilities - back to read,kernel until you confirm them again"
 	_missing=$(caps_missing "$_caps" "$(needs_of "$_script")")
 	if [ -n "$_missing" ]; then
 		echo "[!] $(basename "$_script") declares it needs: $_missing"
 		echo "[!] that capability is switched off for this script"
 		echo "[!] allow it in UserHub -> the gear button on the script, or:"
-		echo "[!]   nesusfsm --set-script-caps '$_script' '$_caps,$_missing'"
+		echo "[!]   nesusfsm --set-script-caps '$_script' '$_caps${_missing:+,$_missing}'"
 		return 4
 	fi
 
@@ -622,8 +626,10 @@ scripts_json() {
 		[ "$_first" = "1" ] || printf ','
 		_first=0
 		_caps=$(caps_of "$_f")
-		printf '{"path":"%s","file":"%s","scope":"%s","approved":%s,"postfs":%s,"boot":%s,"cron":%s,"mtime":%s,"caps":"%s","meta":%s}' \
-			"$_f" "$_b" "$_scope" "$_appr" "$_in_postfs" "$_in_boot" "$_in_cron" "${_mt:-0}" "$_caps" "$_meta"
+		_stale=false
+		caps_stale "$_f" && _stale=true
+		printf '{"path":"%s","file":"%s","scope":"%s","approved":%s,"postfs":%s,"boot":%s,"cron":%s,"mtime":%s,"caps":"%s","caps_stale":%s,"meta":%s}' \
+			"$_f" "$_b" "$_scope" "$_appr" "$_in_postfs" "$_in_boot" "$_in_cron" "${_mt:-0}" "$_caps" "$_stale" "$_meta"
 	done
 	printf ']\n'
 }
@@ -688,7 +694,9 @@ TRUST_FILE="$STATE_DIR/script_trust"
 # code invalidates the approval, it does not re-open a capability the user
 # turned off, and a reversal of one must not touch the other
 CAPS_FILE="$STATE_DIR/script_caps"
+CAPS_LOG="$STATE_DIR/script_caps.log"
 CAPS_DEFAULT="read,kernel"
+CAPS_KNOWN="kernel config files"
 
 trust_key() {
 	# one line per approval: "<md5> <absolute path>"
@@ -727,14 +735,63 @@ revoke_script() {
 # cannot work without in meta{ needs = "kernel,config" }; the user grants or
 # revokes each group per script. needs is a request, never a grant.
 
-caps_of() {
-	_b=$(basename "$1")
-	_line=$(grep -m1 -F "$_b " "$CAPS_FILE" 2>/dev/null)
-	if [ -n "$_line" ]; then
-		echo "${_line#* }"
-	else
-		echo "$CAPS_DEFAULT"
+# a grant is stored as "<file> <md5> <caps>". the md5 is the point of the
+# format: a grant belongs to the content the user looked at. replace the file
+# and the recorded md5 stops matching, so the script falls back to the default
+# instead of inheriting what the user once gave an older version of it.
+#
+#   none  - no record, the default applies
+#   ok    - the record matches the file on disk right now
+#   stale - a record exists but not for this content: the default applies and
+#           the WebUI asks for the groups to be confirmed again
+#   fixed - a shipped script: its capabilities are part of the module, not a
+#           user choice, and the gear button shows them read-only
+caps_state() {
+	_file="$1"
+	case "$_file" in
+		# this one deletes the susfs markers on shared storage: it cannot do its
+		# job without files, and crippling it by default would leave the markers
+		# behind - which is the fingerprint it exists to remove. the lever for a
+		# user who does not want it is the schedule, not a half-permission
+		"$MODDIR/scripts/clean-markers.lua") echo "fixed read,kernel,files"; return 0 ;;
+		"$MODDIR/scripts"/*) echo "fixed $CAPS_DEFAULT"; return 0 ;;
+	esac
+	_b=$(basename "$_file")
+	[ -f "$CAPS_FILE" ] || { echo "none $CAPS_DEFAULT"; return 0; }
+
+	_nf=$(awk -v b="$_b" '$1==b {print NF; exit}' "$CAPS_FILE" 2>/dev/null)
+	[ -n "$_nf" ] || { echo "none $CAPS_DEFAULT"; return 0; }
+
+	if [ "$_nf" -lt 3 ] 2>/dev/null; then
+		# written by 2.0.x: a bare "<file> <caps>" line is not tied to any
+		# content, so it is not trusted after an upgrade
+		echo "stale $CAPS_DEFAULT"; return 0
 	fi
+
+	_sum=$(awk -v b="$_b" '$1==b {print $2; exit}' "$CAPS_FILE" 2>/dev/null)
+	_caps=$(awk -v b="$_b" '{c=""; for (i=3;i<=NF;i++) c=c (i>3?",":"") $i; print c; exit}' "$CAPS_FILE" 2>/dev/null)
+	if [ -n "$_sum" ] && [ "$_sum" = "$(_hash_one "$_file")" ]; then
+		echo "ok ${_caps:-$CAPS_DEFAULT}"
+	else
+		echo "stale $CAPS_DEFAULT"
+	fi
+}
+
+caps_of() { _s=$(caps_state "$1"); echo "${_s#* }"; }
+
+caps_stale() { _s=$(caps_state "$1"); [ "${_s%% *}" = "stale" ]; }
+
+# who widened a script's reach, and when. capped at 200 lines, because it only
+# ever has to answer one question later: "was this me"
+caps_log_add() {
+	# caps_log_add <file> <old> <new>
+	mkdir -p "$STATE_DIR" 2>/dev/null
+	printf '%s\t%s\t%s -> %s\t%s\n' \
+		"$(date +%Y-%m-%dT%H:%M:%S 2>/dev/null)" "$(basename "$1")" \
+		"${2:-none}" "${3:-none}" "$(id -un 2>/dev/null || echo user)" >> "$CAPS_LOG" 2>/dev/null
+	_t="$CAPS_LOG.tmp.$$"
+	tail -n 200 "$CAPS_LOG" > "$_t" 2>/dev/null && mv -f "$_t" "$CAPS_LOG"
+	rm -f "$_t" 2>/dev/null
 }
 
 needs_of() {
@@ -762,10 +819,14 @@ caps_missing() {
 set_script_caps() {
 	_file="$1"; _caps="$2"
 	case "$_file" in
-		"$USER_LUA_DIR"/*.lua|"$MODDIR/scripts"/*.lua) : ;;
+		"$USER_LUA_DIR"/*.lua) : ;;
+		"$MODDIR/scripts"/*)
+			echo "[x] $(basename "$_file") ships with the module - its capabilities are not a switch"
+			return 1 ;;
 		*) echo "[x] not a script of this module: $_file"; return 1 ;;
 	esac
 	[ -f "$_file" ] || { echo "[x] script not found: $_file"; return 1; }
+	_sum=$(_hash_one "$_file") || { echo "[x] cannot hash $_file"; return 1; }
 
 	# normalise: read is not a switch, it is what the sandbox always allows
 	_keep="read"
@@ -779,11 +840,19 @@ set_script_caps() {
 	done
 	IFS=$_old_ifs
 
+	_old=$(caps_of "$_file")
 	mkdir -p "$STATE_DIR" 2>/dev/null
 	_b=$(basename "$_file")
 	_tmp="$CAPS_FILE.tmp.$$"
-	{ grep -vF "$_b " "$CAPS_FILE" 2>/dev/null; echo "$_b $_keep"; } > "$_tmp" &&
-		mv -f "$_tmp" "$CAPS_FILE" || { rm -f "$_tmp"; return 1; }
+	# the default needs no line at all: fewer records, and a script that never
+	# got anything is never reported as "stale"
+	if [ "$_keep" = "$CAPS_DEFAULT" ]; then
+		grep -vF "$_b " "$CAPS_FILE" 2>/dev/null > "$_tmp" || : > "$_tmp"
+	else
+		{ grep -vF "$_b " "$CAPS_FILE" 2>/dev/null; echo "$_b $_sum $_keep"; } > "$_tmp"
+	fi
+	mv -f "$_tmp" "$CAPS_FILE" || { rm -f "$_tmp"; return 1; }
+	[ "$_old" = "$_keep" ] || caps_log_add "$_file" "$_old" "$_keep"
 
 	_missing=$(caps_missing "$_keep" "$(needs_of "$_file")")
 	if [ -n "$_missing" ]; then
@@ -1026,6 +1095,7 @@ show_help () {
 	printf " --run-script <file.lua> \t\trun a user script from UserHub\n"
 	printf " --script-caps <file.lua> \t\tprint the capabilities allowed for a script\n"
 	printf " --set-script-caps <file.lua> <csv> \tallow read,kernel,config,files for a script\n"
+	printf " --caps-log [n] \t\t\tshow who changed which capabilities, newest last\n"
 	printf " --review <file.lua> [--json] \t\tlist what a script is allowed to do, no execution\n"
 	printf " --approve <file.lua> \t\t\tapprove this exact content (bound to its md5)\n"
 	printf " --revoke <file.lua> \t\t\twithdraw an approval\n"
@@ -1080,8 +1150,17 @@ case "$1" in
 	--meta) shift; show_meta "$1"; exit ;;
 	--set-config) shift; set_config "$1" "$2"; exit ;;
 	--set-script-meta) shift; set_script_meta "$1" "$2" "$3"; exit ;;
-	--script-caps) shift; caps_of "$1"; echo ;;
+	--script-caps) shift; _s=$(caps_state "$1"); echo "${_s#* }" ;;
 	--set-script-caps) shift; set_script_caps "$1" "$2"; exit ;;
+	--caps-log)
+		shift
+		[ -f "$CAPS_LOG" ] || { echo "[*] no capability change recorded yet"; exit 0; }
+		if [ -n "$1" ] && [ "$1" -gt 0 ] 2>/dev/null; then
+			tail -n "$1" "$CAPS_LOG"
+		else
+			cat "$CAPS_LOG"
+		fi
+		exit ;;
 	--scripts-json) NO_BANNER=1; scripts_json; exit ;;
 	--review) shift; review_script "$1" "$2"; exit ;;
 	--approve) shift; approve_script "$1"; exit ;;
