@@ -82,89 +82,43 @@ function sortScripts(scripts, mode, postfsStates, bootcompletedStates) {
 }
 
 /**
- * List every .sh file under the scripts directory, already ordered by
- * ls itself according to the given sort mode (migrating any script
- * missing the #title=/#author=/#desc= header along the way), and in the
- * same shell call, read both stage files once so per-script toggle
- * state can be computed in JS without extra exec() round-trips.
+ * Script inventory comes from the module itself: --scripts-json returns every
+ * .lua under scripts/user and the bundled dir, with its meta block and whether
+ * this exact content has been approved. No header parsing in JS, one shell
+ * call per refresh.
  * @param {string} mode
  * @returns {Promise<{scripts: object[], postfsStates: object, bootcompletedStates: object}>}
  */
 async function listScripts(mode) {
-    const lsFlags = lsFlagsForMode(mode);
-    const command = `
-cd "${scriptsDir}" 2>/dev/null || exit 0
-for f in $(ls ${lsFlags} *.sh 2>/dev/null); do
-    [ -f "$f" ] || continue
-    if ! grep -q '^#title=' "$f" 2>/dev/null; then
-        first_line=$(head -n1 "$f")
-        case "$first_line" in
-            '#!'*)
-                { echo "$first_line"; echo "#title="; echo "#author="; echo "#desc="; echo "#tags="; tail -n +2 "$f"; } > "$f.tmp" && mv "$f.tmp" "$f"
-                ;;
-            *)
-                { echo "#!/system/bin/sh"; echo "#title="; echo "#author="; echo "#desc="; echo "#tags="; cat "$f"; } > "$f.tmp" && mv "$f.tmp" "$f"
-                ;;
-        esac
-        chmod 755 "$f"
-    elif ! grep -q '^#tags=' "$f" 2>/dev/null; then
-        { head -n1 "$f"; echo "#tags="; tail -n +2 "$f"; } > "$f.tmp" && mv "$f.tmp" "$f"
-    fi
-    title=$(grep -m1 '^#title=' "$f" | cut -d= -f2-)
-    author=$(grep -m1 '^#author=' "$f" | cut -d= -f2-)
-    desc=$(grep -m1 '^#desc=' "$f" | cut -d= -f2-)
-    tags=$(grep -m1 '^#tags=' "$f" | cut -d= -f2-)
-    echo "RECORD_START"
-    echo "$f"
-    echo "$title"
-    echo "$author"
-    echo "$desc"
-    echo "$tags"
-    echo "RECORD_END"
-done
-echo "STAGES_START"
-cat "${postfsFile}" 2>/dev/null
-echo "STAGES_SEP"
-cat "${bootcompletedFile}" 2>/dev/null
-echo "STAGES_END"
-    `;
+    const empty = { scripts: [], postfsStates: {}, bootcompletedStates: {} };
+    const result = await exec(`sh ${moduleDirectory}/nesusfsm.sh --scripts-json`);
+    if (result.errno !== 0 || !result.stdout.trim()) return empty;
 
-    const result = await exec(command);
-    if (result.errno !== 0 || !result.stdout.trim()) return { scripts: [], postfsStates: {}, bootcompletedStates: {} };
+    let raw;
+    try { raw = JSON.parse(result.stdout); } catch { return empty; }
+    if (!Array.isArray(raw)) return empty;
 
-    const [scriptsPart, stagesPart] = result.stdout.split('STAGES_START');
+    const scripts = raw.map(s => ({
+        name: s.file,
+        path: s.path,
+        scope: s.scope,
+        approved: !!s.approved,
+        title: (s.meta && s.meta.name) || '',
+        author: '',
+        desc: (s.meta && s.meta.desc) || '',
+        tags: ((s.meta && s.meta.tags) || '').split(',').map(t => t.trim()).filter(Boolean),
+    }));
 
-    const scripts = [];
-    const records = scriptsPart.split('RECORD_START').slice(1);
-    for (const record of records) {
-        const lines = record.split('RECORD_END')[0].split('\n');
-        const [, name, title, author, desc, tagsRaw] = lines;
-        if (!name || !name.trim()) continue;
-        scripts.push({
-            name: name.trim(),
-            title: (title || '').trim(),
-            author: (author || '').trim(),
-            desc: (desc || '').trim(),
-            tags: (tagsRaw || '').split(',').map(t => t.trim()).filter(Boolean),
-        });
-    }
-
-    const [postfsRaw, bootcompletedRaw] = (stagesPart || '').split('STAGES_SEP');
-    const parseStageLines = (raw) => {
-        const states = {};
-        (raw || '').split('STAGES_END')[0].split('\n').forEach(line => {
-            const trimmed = line.trim();
-            if (!trimmed) return;
-            if (trimmed.startsWith('!')) states[trimmed.slice(1)] = 'disabled';
-            else states[trimmed] = 'on';
-        });
-        return states;
+    const statesFor = (flag) => {
+        const m = {};
+        raw.forEach(s => { if (s[flag]) m[s.file] = 'on'; });
+        return m;
     };
 
     return {
         scripts,
-        postfsStates: parseStageLines(postfsRaw),
-        bootcompletedStates: parseStageLines(bootcompletedRaw),
+        postfsStates: statesFor('postfs'),
+        bootcompletedStates: statesFor('boot'),
     };
 }
 
@@ -391,7 +345,7 @@ function escapeForRegex(str) {
  * @returns {Promise<boolean>}
  */
 async function setScriptTags(name, tagsCsv) {
-    const path = `${scriptsDir}/${name}`;
+    const path = `${scriptsDir}/user/${name}`;
     const escaped = tagsCsv.replace(/[\\/&]/g, '\\$&');
     const result = await exec(`sed -i "s/^#tags=.*/#tags=${escaped}/" "${path}"`);
     return result.errno === 0;
@@ -408,7 +362,7 @@ async function setScriptTags(name, tagsCsv) {
  */
 async function setScriptStage(name, stageFile, enabled) {
     const escaped = escapeForRegex(name);
-    const command = `
+        const command = `
 touch "${stageFile}"
 if grep -qE "^!?${escaped}$" "${stageFile}" 2>/dev/null; then
     if ${enabled}; then
@@ -463,6 +417,59 @@ async function applyStageState(switchEl, itemEl, name, stageFile, state) {
 }
 
 /**
+ * Run a script. A user script only runs once this exact content was approved:
+ * the first attempt shows the static review (what it can reach) and asks.
+ * @param {object} script
+ */
+async function runScriptCard(script) {
+    if (script.scope === 'bundled' || script.approved) {
+        return runNesusfsm('--run-script', script.path);
+    }
+
+    const review = await exec(`sh ${moduleDirectory}/nesusfsm.sh --review "${script.path}"`);
+    const text = (review.stdout || '') + (review.stderr || '');
+    showReviewDialog(script, text || getString('userhub_review_failed'), async () => {
+        const ok = await exec(`sh ${moduleDirectory}/nesusfsm.sh --approve "${script.path}"`);
+        if (ok.errno !== 0) {
+            showPrompt(getString('userhub_approve_failed'), false);
+            return;
+        }
+        script.approved = true;
+        markScriptsDirty();
+        runNesusfsm('--run-script', script.path);
+    });
+}
+
+/**
+ * Modal with the review report. Nothing is approved unless the user presses
+ * the confirm button, and the confirmation is bound to this file's hash.
+ * @param {object} script
+ * @param {string} report
+ * @param {Function} onConfirm
+ */
+function showReviewDialog(script, report, onConfirm) {
+    const overlay = document.createElement('div');
+    overlay.className = 'review-overlay';
+    overlay.innerHTML = `
+        <div class="review-dialog">
+            <h2>${getString('userhub_review_title', script.name)}</h2>
+            <p class="review-hint">${getString('userhub_review_hint')}</p>
+            <pre class="review-body"></pre>
+            <div class="review-actions">
+                <md-outlined-button class="review-cancel">${getString('global_cancel')}</md-outlined-button>
+                <md-filled-button class="review-ok">${getString('userhub_review_confirm')}</md-filled-button>
+            </div>
+        </div>`;
+    overlay.querySelector('.review-body').textContent = report;
+    overlay.querySelector('.review-cancel').onclick = () => overlay.remove();
+    overlay.querySelector('.review-ok').onclick = () => {
+        overlay.remove();
+        onConfirm();
+    };
+    document.body.appendChild(overlay);
+}
+
+/**
  * Build the DOM for a single script row.
  * @param {{name: string, title: string, author: string, desc: string}} script
  * @param {'on'|'off'|'disabled'} postfsState
@@ -471,6 +478,7 @@ async function applyStageState(switchEl, itemEl, name, stageFile, state) {
  */
 function buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastRun) {
     const { name, title, author, desc, tags } = script;
+    const regName = script.scope === 'bundled' ? `bundled:${name}` : name;
     const displayTitle = title || name;
 
     const el = document.createElement('div');
@@ -480,6 +488,7 @@ function buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastR
             <div class="script-heading">
                 <h2>${displayTitle}</h2>
                 ${title ? `<span class="script-filename">${name}</span>` : ''}
+                ${(script.scope !== 'bundled' && !script.approved) ? `<span class="script-untrusted">${getString('userhub_unapproved')}</span>` : ''}
             </div>
         </div>
         ${(author || desc) ? `
@@ -540,7 +549,7 @@ function buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastR
     el.querySelector('.script-edit-btn').onclick = () => openScriptEditor(name);
     el.querySelector('.script-log-btn').onclick = () => viewCronLog(name);
     el.querySelector('.script-tags-btn').onclick = () => openTagEditor(script);
-    el.querySelector('.script-run-btn').onclick = () => runNesusfsm('--run-script', `${scriptsDir}/${name}`);
+    el.querySelector('.script-run-btn').onclick = () => runScriptCard(script);
     el.querySelector('.script-delete-btn').onclick = () => deleteScript(name);
 
     const cronTypeSelect = el.querySelector('.cron-type-select');
@@ -582,8 +591,8 @@ function buildScriptBox(script, postfsState, bootcompletedState, cronExpr, lastR
     const postfsItem = postfsSwitch.closest('.stage-toggle-item');
     const bootcompletedItem = bootcompletedSwitch.closest('.stage-toggle-item');
 
-    applyStageState(postfsSwitch, postfsItem, name, postfsFile, postfsState);
-    applyStageState(bootcompletedSwitch, bootcompletedItem, name, bootcompletedFile, bootcompletedState);
+    applyStageState(postfsSwitch, postfsItem, regName, postfsFile, postfsState);
+    applyStageState(bootcompletedSwitch, bootcompletedItem, regName, bootcompletedFile, bootcompletedState);
 
     return el;
 }
@@ -780,7 +789,7 @@ function openTagEditor(script) {
 }
 
 async function openScriptEditor(name) {
-    const path = `${scriptsDir}/${name}`;
+    const path = `${scriptsDir}/user/${name}`;
     const result = await exec(`cat "${path}" 2>/dev/null`);
     const content = result.errno === 0 ? result.stdout : '';
 
@@ -805,7 +814,7 @@ nesusfsmScriptEOF
 
 async function deleteScript(name) {
     if (!confirm(getString('userhub_confirm_delete', name))) return;
-    const result = await exec(`rm -f "${scriptsDir}/${name}"`);
+    const result = await exec(`rm -f "${scriptsDir}/user/${name}"`);
     if (result.errno === 0) {
         showPrompt(getString('userhub_deleted', name));
     } else {
@@ -827,20 +836,33 @@ async function createScript() {
     createBtn.onclick = async () => {
         let name = input.value.trim();
         if (!name) return;
-        if (!name.endsWith('.sh')) name += '.sh';
+        if (!name.endsWith('.lua')) name += '.lua';
         if (!/^[a-zA-Z0-9_.-]+$/.test(name)) {
             showPrompt(getString('userhub_invalid_name'), false);
             return;
         }
 
-        const path = `${scriptsDir}/${name}`;
+        const path = `${scriptsDir}/user/${name}`;
         const exists = await exec(`[ -f "${path}" ]`);
         if (exists.errno === 0) {
             showPrompt(getString('userhub_already_exists', name), false);
             return;
         }
 
-        await exec(`printf '#!/system/bin/sh\\n#title=\\n#author=\\n#desc=\\n#tags=\\n\\nPATH=/data/adb/ksu/bin:/data/data/com.termux/files/usr/bin:$PATH\\n\\n\\n' > "${path}" && chmod 755 "${path}"`);
+        const template = [
+            '-- 新脚本：core 提供 get/read/apply/add/hide_* 等函数，没有 io/os',
+            'meta{ name = "", stage = "boot", core = ">=1.0.0.0", desc = "" }',
+            'require_core(">=1.0.0.0")',
+            '',
+            'local function main()',
+            '    -- example: apply("add_sus_path", "/data/recovery")',
+            '    log("hello from %s", core.id)',
+            'end',
+            '',
+            'main()',
+            '',
+        ].join('\n');
+        await exec(`cat > "${path}" <<'NESU_EOF'\n${template}NESU_EOF\nchmod 644 "${path}"`);
         markScriptsDirty();
         dialog.close();
         refreshList();
@@ -850,11 +872,11 @@ async function createScript() {
 }
 
 async function importScript() {
-    const path = await FileSelector.getFilePath('sh');
+    const path = await FileSelector.getFilePath('lua');
     if (!path) return;
     const name = path.split('/').pop();
-    const dest = `${scriptsDir}/${name}`;
-    const result = await exec(`cp "${path}" "${dest}" && chmod 755 "${dest}"`);
+    const dest = `${scriptsDir}/user/${name}`;
+    const result = await exec(`cp "${path}" "${dest}" && chmod 644 "${dest}"`);
     if (result.errno === 0) {
         showPrompt(getString('userhub_imported', name));
     } else {

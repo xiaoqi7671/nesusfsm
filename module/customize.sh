@@ -47,7 +47,13 @@ detect_key_press() {
 # default is the safe one: an update must never abort or silently replace the
 # user's configs just because nobody was holding the phone
 CONFIGURE=false
-if [ -d "$PERSISTENT_DIR" ]; then
+if [ ! -d "$PERSISTENT_DIR" ]; then
+	# first install: there is nothing of the user's to keep, so the shipped
+	# defaults are seeded without asking
+	mkdir -p "$PERSISTENT_DIR"
+	CONFIGURE=true
+	ui_print "[*] First install: seeding default configs"
+elif [ -d "$PERSISTENT_DIR" ]; then
 	ui_print "[*] Existing configuration found in $PERSISTENT_DIR"
 	ui_print "[*] VOLUME DOWN within 6s : replace configs with the shipped defaults"
 	ui_print "[*] VOLUME UP / no press  : keep your configs (recommended)"
@@ -103,10 +109,6 @@ handle_files() {
 
 if $CONFIGURE; then
 	handle_files "$CONFIG_DIR" "$PERSISTENT_DIR" "scripts_bootcompleted.txt scripts_postfs.txt" "updated"
-	if [ -d "$CONFIG_DIR/scripts" ]; then
-		handle_files "$CONFIG_DIR/scripts" "$PERSISTENT_DIR/scripts" "$(get_all_files "$CONFIG_DIR/scripts")" "updated"
-	fi
-
 	CONFIG_FILES=$(get_all_files "$CONFIG_DIR" | grep -v '^scripts/')
 	[ -n "$CONFIG_FILES" ] && handle_files "$CONFIG_DIR" "$PERSISTENT_DIR" "$CONFIG_FILES" "reset"
 fi
@@ -132,7 +134,8 @@ fi
 # module.prop, so a truncated one gets restored from this baseline
 cp -f "$MODPATH/module.prop" "$MODPATH/module.prop.baseline" 2>/dev/null
 
-chmod 755 "$MODPATH/nesusfsm.sh"
+chmod 755 "$MODPATH/nesusfsm.sh" "$MODPATH/bin/lua-aarch64" 2>/dev/null
+chmod 644 "$MODPATH"/core/*.lua 2>/dev/null
 chmod 644 "$MODPATH/post-fs-data.sh" "$MODPATH/service.sh" "$MODPATH/uninstall.sh" 2>/dev/null
 
 # --- hot install ---------------------------------------------------------
@@ -195,5 +198,8 @@ if [ ! -d "$PERSISTENT_DIR/.webui_config" ] || [ ! -f "$PERSISTENT_DIR/.webui_co
 else
 	rm -f "$MODPATH/custom.css"
 fi
+
+# script layout: shell scripts -> lua runtime, stage lists rewritten once
+sh "$MODPATH/nesusfsm.sh" --migrate 2>&1 | while IFS= read -r l; do ui_print "    $l"; done
 
 # EOF

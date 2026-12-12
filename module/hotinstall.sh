@@ -45,6 +45,8 @@ fi
 clean_backup_leftovers
 rmdir "$BACKUP_ROOT/.lock" 2>/dev/null
 
+WEBUI_QUIET=1 sh "$MODDIR/nesusfsm.sh" --migrate 2>&1 | while IFS= read -r l; do echo "    $l"; done
+
 WEBUI_QUIET=1 sh "$MODDIR/nesusfsm.sh" --sync-cron-scripts 2>&1 | while IFS= read -r l; do echo "    $l"; done
 
 # the system is long up: no point in the boot settle delay

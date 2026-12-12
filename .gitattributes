@@ -1,3 +1,3 @@
-** text eol=lf
-*.png binary
-*.gif binary
+# the bundled runtime is an ELF binary: never let git touch its line endings
+module/bin/* binary
+*.lua text eol=lf

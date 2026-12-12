@@ -15,7 +15,7 @@ sh $MODDIR/nesusfsm.sh --self-heal
 # apply late-stage susfs config now that mounts have settled
 sh $MODDIR/nesusfsm.sh --stage-late
 
-sh $MODDIR/nesusfsm.sh --run-bootcompleted-scripts
+# the boot-completed list is run inside --stage-late itself
 
 sh $MODDIR/nesusfsm.sh --backup boot-completed
 

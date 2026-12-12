@@ -57,3 +57,8 @@ BACKUP_MIN_INTERVAL=300
 
 STATUS_UPDATE_INTERVAL=600
 STATUS_MIN_UPTIME=120
+
+# private script scratch area: run = wiped at the start of every run (default),
+# persist = kept across reboots. this is a per-area setting, never per file.
+# the public area (scripts/scratch/shared) is always a single run.
+SCRATCH_PRIVATE_MODE=run

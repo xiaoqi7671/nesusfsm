@@ -172,3 +172,68 @@
 @keyframes userhub-spin {
     to { transform: rotate(360deg); }
 }
+
+/* approval dialog: static review before a user script is allowed to run */
+.review-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(0, 0, 0, 0.6);
+}
+
+.review-dialog {
+    width: min(720px, 96vw);
+    max-height: 86vh;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 18px;
+    border-radius: 16px;
+    background: var(--md-sys-color-surface-container-high, #1f1f22);
+    color: var(--md-sys-color-on-surface, #e6e1e5);
+}
+
+.review-dialog h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+
+.review-hint {
+    margin: 0;
+    font-size: 0.82rem;
+    opacity: 0.75;
+    line-height: 1.5;
+}
+
+.review-body {
+    flex: 1;
+    overflow: auto;
+    margin: 0;
+    padding: 12px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.35);
+    font-family: ui-monospace, "Cascadia Mono", monospace;
+    font-size: 0.78rem;
+    line-height: 1.55;
+    white-space: pre-wrap;
+}
+
+.review-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.script-untrusted {
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    background: rgba(255, 170, 60, 0.18);
+    color: #ffb74d;
+    white-space: nowrap;
+}

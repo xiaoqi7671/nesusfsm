@@ -1,8 +1,3 @@
-nesusfsm_apply-mount-hiding.sh
-nesusfsm_apply-props.sh
-nesusfsm_apply-ksu-settings.sh
-nesusfsm_apply-settings.sh
-nesusfsm_apply-sus-maps.sh
-nesusfsm_apply-sus-paths-loop.sh
-nesusfsm_apply-sus-paths.sh
-nesusfsm_cleanup-markers.sh
+bundled:hide-maps.lua
+bundled:hide-paths-loop.lua
+bundled:clean-markers.lua

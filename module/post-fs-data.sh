@@ -19,6 +19,6 @@ check_susfs_tool || echo "NeSuSFSM: ksu_susfs missing, early stage may be partia
 
 sh $MODDIR/nesusfsm.sh --stage-early
 
-sh $MODDIR/nesusfsm.sh --run-postfs-scripts
+# the post-fs-data list is run inside --stage-early itself
 
 # EOF

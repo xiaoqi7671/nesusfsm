@@ -1,5 +1,54 @@
 # Changelog
 
+## [v1.6.0]
+
+### Changed
+
+- **user scripts are no longer shell**. `.sh` under `scripts/` is not executed
+  at all any more; it is moved to `scripts/legacy/` on upgrade and kept only for
+  reference. A script is a `.lua` file now
+- **scripts run inside a host with a whitelist** (`core/host.lua`, bundled
+  static Lua 5.4.9, arm64). The sandbox has no `io`, `os.execute`, `os.getenv`,
+  `require`, `load`, `dofile`, `debug` or `package`. Verified: six escape
+  attempts, six `blocked`
+- **kernel and config calls are transactional**. `apply()` / `hide_*()` /
+  `add()` / `set()` are queued and flushed only when the script finished
+  cleanly; a script that dies leaves the system untouched
+- **budgets**: 10 s at `post-fs-data`, 60 s at `boot-completed`, 120 s for cron
+  and manual runs, 24 MB of memory. Exceeding either aborts with nothing applied
+- **the bundled scripts only push to the kernel**. `hide-maps`,
+  `hide-paths-loop`, `clean-markers`, `spoof-uname`, `spoof-cmdline` never write
+  a config list, so machine-generated entries no longer accumulate in
+  `/data/adb/nesusfsm`
+
+### Added
+
+- **static review** (`--review`, `--review --json`, `core/review.lua`): tokenizes
+  the script and lists every privileged call with line numbers, risk level and
+  literal arguments, plus anything that hits a blocked library. Never executes
+  the script
+- **approval bound to content** (`--approve`, `--revoke`): a user script does not
+  run until its exact md5 was approved. Editing one line revokes it
+- **WebUI**: the script list comes from `--scripts-json` (one call, no header
+  parsing in JS); running an unapproved script opens the review first and only
+  the confirm button approves and runs it; new scripts are created as `.lua`
+  with a template; an "unapproved" badge marks the card
+- **scratch areas** under `scripts/scratch/`: private per script
+  (`priv/<scope>/<id>/`, name derived from the script id, policy set for the
+  whole area via `SCRATCH_PRIVATE_MODE=run|persist`) and a public one shared for
+  a single run (`shared/`, wiped at both ends)
+- **`--migrate`**: rewrites the stage lists, deletes the shipped `.sh` wrappers,
+  parks user `.sh` files in `scripts/legacy/`, drops dead cron entries, and
+  registers the five bundled scripts. Runs from `customize.sh` and
+  `hotinstall.sh`
+
+### Fixed
+
+- **first install seeded nothing**: `customize.sh` only copied configs when
+  `/data/adb/nesusfsm` already existed, so a fresh install ran with no
+  `config.txt` and no stage lists
+- `--run-script` on a path outside the script directories is refused
+
 ## [v1.5.2]
 
 ### Added

@@ -4,6 +4,10 @@ PATH=/data/adb/ksu/bin:/data/data/com.termux/files/usr/bin:$PATH
 MODDIR="/data/adb/modules/nesusfsm"
 PERSISTENT_DIR="/data/adb/nesusfsm"
 USER_SCRIPTS_DIR="$PERSISTENT_DIR/scripts"
+USER_LUA_DIR="$USER_SCRIPTS_DIR/user"
+SCRATCH_ROOT="$USER_SCRIPTS_DIR/scratch"
+CORE_DIR="$MODDIR/core"
+LUA_BIN="$MODDIR/bin/lua-aarch64"
 POSTFS_SCRIPTS_FILE="$PERSISTENT_DIR/scripts_postfs.txt"
 BOOTCOMPLETED_SCRIPTS_FILE="$PERSISTENT_DIR/scripts_bootcompleted.txt"
 SUSFS_BIN=/data/adb/ksu/bin/ksu_susfs
@@ -23,7 +27,7 @@ versionCode=$(grep versionCode $MODDIR/module.prop | sed 's/versionCode=//g' )
 
 # machine-readable modes must emit nothing but JSON on stdout
 case "$1" in
-	--backups-json|--backup-status-json) NO_BANNER=1 ;;
+	--backups-json|--backup-status-json|--scripts-json|--review) NO_BANNER=1 ;;
 esac
 
 [ -z "$WEBUI_QUIET" ] && [ "${NO_BANNER:-0}" != "1" ] && banner
@@ -76,21 +80,116 @@ CROND_DIR="$PERSISTENT_DIR/crontabs"
 
 run_stage_scripts() {
 	stage_file="$1"
+	lua_stage="$2"
 	[ -f "$stage_file" ] || return
 	list=$(read_list "$stage_file") || return
 	[ -z "$list" ] && return
 	echo "$list" | while IFS= read -r name; do
 		case "$name" in
 			"!"*) continue ;;
+			*.sh) echo "[!] shell scripts are no longer executed, skipped: $name"; continue ;;
 		esac
-		script="$USER_SCRIPTS_DIR/$name"
-		if [ -f "$script" ]; then
-			echo "[>] running $script"
-			sh "$script"
-		else
+		script=$(resolve_script "$name")
+		if [ -z "$script" ]; then
 			echo "[!] script not found, skipping: $name"
+			continue
 		fi
+		case "$script" in
+			"$MODDIR/configs/scripts"/*) : ;;   # shipped with the module: reviewed in the repo
+			*)
+				if ! is_trusted "$script"; then
+					echo "[!] not approved yet, not running: $(basename "$script")"
+					echo "[!] review it with: nesusfsm --review $script"
+					echo "[!] approve it with: nesusfsm --approve $script"
+					continue
+				fi
+				;;
+		esac
+		echo "[>] running $script"
+		run_lua_script "$script" "$lua_stage"
 	done
+}
+
+# registry entries are "bundled:name.lua" or "user:name.lua"; a bare name is a
+# user script. bundled scripts are read straight from the module dir, so an
+# update never leaves a stale copy behind in the config dir.
+resolve_script() {
+	_entry="$1"
+	case "$_entry" in
+		bundled:*)
+			_n="${_entry#bundled:}"
+			case "$_n" in */*|*..*) return 1 ;; esac
+			_p="$MODDIR/configs/scripts/$_n"
+			[ -f "$_p" ] && { echo "$_p"; return 0; }
+			;;
+		user:*)
+			_n="${_entry#user:}"
+			case "$_n" in */*|*..*) return 1 ;; esac
+			_p="$USER_LUA_DIR/$_n"
+			[ -f "$_p" ] && { echo "$_p"; return 0; }
+			;;
+		*)
+			case "$_entry" in */*|*..*) return 1 ;; esac
+			_p="$USER_LUA_DIR/$_entry"
+			[ -f "$_p" ] && { echo "$_p"; return 0; }
+			;;
+	esac
+	return 1
+}
+
+lua_ready() {
+	[ -x "$LUA_BIN" ] || return 1
+	_arch=$(uname -m 2>/dev/null)
+	[ "$_arch" = "aarch64" ] || return 1
+	return 0
+}
+
+# run one script inside the sandbox host. the host decides what the script may
+# do; this function only picks the stage (which sets the time budget).
+run_lua_script() {
+	_script="$1"
+	_stage="${2:-manual}"
+	[ -f "$_script" ] || { echo "[x] script not found: $_script"; return 1; }
+	if ! lua_ready; then
+		echo "[x] lua runtime unavailable ($LUA_BIN, $(uname -m 2>/dev/null)) - scripts skipped"
+		return 1
+	fi
+	NESUSFSM_MODDIR="$MODDIR" NESUSFSM_DATA="$PERSISTENT_DIR" \
+		NESUSFSM_SUSFS_BIN="$SUSFS_BIN" \
+		"$LUA_BIN" "$CORE_DIR/host.lua" "$_script" --stage "$_stage"
+}
+
+review_script() {
+	_path="$1"
+	_json="$2"
+	[ -f "$_path" ] || { echo "[x] script not found: $_path"; return 1; }
+	if ! lua_ready; then
+		echo "[x] lua runtime unavailable, cannot review"
+		return 1
+	fi
+	if [ "$_json" = "--json" ]; then
+		NESUSFSM_MODDIR="$MODDIR" "$LUA_BIN" "$CORE_DIR/host.lua" --review "$_path" --json
+	else
+		NESUSFSM_MODDIR="$MODDIR" "$LUA_BIN" "$CORE_DIR/host.lua" --review "$_path"
+	fi
+}
+
+# nothing script related is written outside the script dir: both scratch areas
+# live under $USER_SCRIPTS_DIR and the public one never survives a pass
+scratch_begin() {
+	mkdir -p "$SCRATCH_ROOT" 2>/dev/null
+	rm -rf "$SCRATCH_ROOT/shared" 2>/dev/null
+	mkdir -p "$SCRATCH_ROOT/shared" 2>/dev/null
+	if [ "$(get_conf SCRATCH_PRIVATE_MODE run)" != "persist" ]; then
+		rm -rf "$SCRATCH_ROOT/priv" 2>/dev/null
+	fi
+}
+
+scratch_end() {
+	rm -rf "$SCRATCH_ROOT/shared" 2>/dev/null
+	if [ "$(get_conf SCRATCH_PRIVATE_MODE run)" != "persist" ]; then
+		rm -rf "$SCRATCH_ROOT/priv" 2>/dev/null
+	fi
 }
 
 sync_cron_scripts() {
@@ -111,8 +210,10 @@ sync_cron_scripts() {
 		schedule=$(echo "$line" | cut -d' ' -f1-5)
 		name=$(echo "$line" | cut -d' ' -f6-)
 		[ -z "$name" ] && continue
-		[ -f "$USER_SCRIPTS_DIR/$name" ] || { echo "[!] cron script not found, skipping: $name"; continue; }
-		echo "$schedule { echo \"[\$(date '+%Y-%m-%d %H:%M:%S')] START $name\"; sh $MODDIR/nesusfsm.sh --run-script $USER_SCRIPTS_DIR/$name; echo \"[\$(date '+%Y-%m-%d %H:%M:%S')] END $name exit=\$?\"; } >> $PERSISTENT_DIR/cron.log 2>&1" >> "$tmp"
+		_cron_path=$(resolve_script "$name")
+		[ -n "$_cron_path" ] || { echo "[!] cron script not found, skipping: $name"; continue; }
+		_cron_tag=$(basename "$_cron_path")
+		echo "$schedule { echo \"[\$(date '+%Y-%m-%d %H:%M:%S')] START $_cron_tag\"; sh $MODDIR/nesusfsm.sh --run-script $_cron_path; echo \"[\$(date '+%Y-%m-%d %H:%M:%S')] END $_cron_tag exit=\$?\"; } >> $PERSISTENT_DIR/cron.log 2>&1" >> "$tmp"
 	done
 
 	busybox crontab -c "$CROND_DIR" "$tmp" 2>/dev/null
@@ -133,15 +234,20 @@ rotate_cron_log() {
 run_script() {
 	script="$1"
 	rotate_cron_log
-	[ -z "$script" ] && { echo "[x] no script specified"; echo "[!] syntax: --run-script <path>"; exit 1; }
+	[ -z "$script" ] && { echo "[x] no script specified"; echo "[!] syntax: --run-script <path.lua>"; exit 1; }
 	case "$script" in
-		*.sh) : ;;
-		*) echo "[x] only .sh files allowed: $script"; exit 1 ;;
+		*.lua) : ;;
+		*.sh) echo "[x] shell scripts are not executed any more: $script"; exit 1 ;;
+		*) echo "[x] only .lua scripts are allowed: $script"; exit 1 ;;
+	esac
+	case "$script" in
+		"$USER_SCRIPTS_DIR"/*|"$MODDIR/configs/scripts"/*) : ;;
+		*) echo "[x] script outside the script directories: $script"; exit 1 ;;
 	esac
 	[ -f "$script" ] || { echo "[x] script not found: $script"; exit 1; }
 	[ -r "$script" ] || { echo "[x] script not readable: $script"; exit 1; }
 	echo "[>] running $script"
-	sh "$script"
+	run_lua_script "$script" manual
 	echo "[*] exit code: $?"
 }
 
@@ -407,20 +513,27 @@ apply_toggles() {
 
 stage_early() {
 	echo "[+] stage: early (post-fs-data)"
+	scratch_begin
+	run_stage_scripts "$POSTFS_SCRIPTS_FILE" early
+	# explicit configs come last: what the user typed must win over a default
 	apply_kstat_add
 	apply_uname
 	apply_open_redirect
 	apply_cmdline_bootconfig
 	apply_toggles early
+	scratch_end
 }
 
 stage_late() {
 	echo "[+] stage: late (boot-completed)"
+	scratch_begin
+	run_stage_scripts "$BOOTCOMPLETED_SCRIPTS_FILE" boot
 	apply_sus_paths
 	apply_sus_paths_loop
 	apply_sus_maps
 	apply_kstat_update
 	apply_toggles late
+	scratch_end
 	sync_cron_scripts
 	status_report
 }
@@ -445,6 +558,150 @@ autobackup() {
 	[ "$(cfg_get ENABLE_AUTO_BACKUP 1)" = "1" ] || return 0
 	snapshot_configs "${1:-auto}" auto >/dev/null 2>&1
 }
+
+# machine-readable script inventory for the WebUI: one shell call, no parsing
+# of headers in JS, and the approval state travels with it
+scripts_json() {
+	printf '['
+	_first=1
+	for _f in "$USER_LUA_DIR"/*.lua "$MODDIR/configs/scripts"/*.lua; do
+		[ -f "$_f" ] || continue
+		_b=$(basename "$_f")
+		_scope=user
+		case "$_f" in "$MODDIR/configs/scripts"/*) _scope=bundled ;; esac
+		_meta=$("$LUA_BIN" "$CORE_DIR/host.lua" --describe "$_f" 2>/dev/null)
+		case "$_meta" in
+			'{"ok":true'*) : ;;
+			*) _meta='{"ok":false,"id":"","name":"","desc":"","stage":"","core":"","tags":""}' ;;
+		esac
+		_appr=false
+		if [ "$_scope" = "bundled" ]; then _appr=true; elif is_trusted "$_f"; then _appr=true; fi
+		_in_postfs=false; _in_boot=false; _in_cron=false
+		[ -f "$POSTFS_SCRIPTS_FILE" ] && grep -qxE "(bundled:|user:)?$_b" "$POSTFS_SCRIPTS_FILE" && _in_postfs=true
+		[ -f "$BOOTCOMPLETED_SCRIPTS_FILE" ] && grep -qxE "(bundled:|user:)?$_b" "$BOOTCOMPLETED_SCRIPTS_FILE" && _in_boot=true
+		[ -f "$CRON_SCRIPTS_FILE" ] && grep -qE "(^| )$_b$" "$CRON_SCRIPTS_FILE" && _in_cron=true
+		[ "$_first" = "1" ] || printf ','
+		_first=0
+		printf '{"path":"%s","file":"%s","scope":"%s","approved":%s,"postfs":%s,"boot":%s,"cron":%s,"meta":%s}' \
+			"$_f" "$_b" "$_scope" "$_appr" "$_in_postfs" "$_in_boot" "$_in_cron" "$_meta"
+	done
+	printf ']\n'
+}
+
+# --- script trust ----------------------------------------------------------
+# a user script only runs after the user looked at what it does and approved
+# that exact content. the approval is bound to the md5, so editing the file
+# puts it back into "needs approval" instead of silently running new code.
+TRUST_FILE="$STATE_DIR/script_trust"
+
+trust_key() {
+	# one line per approval: "<md5> <absolute path>"
+	_h=$(_hash_one "$1")
+	[ -n "$_h" ] || return 1
+	echo "$_h $1"
+}
+
+is_trusted() {
+	[ -f "$TRUST_FILE" ] || return 1
+	_k=$(trust_key "$1") || return 1
+	grep -qxF "$_k" "$TRUST_FILE" 2>/dev/null
+}
+
+approve_script() {
+	_path="$1"
+	[ -f "$_path" ] || { echo "[x] script not found: $_path"; return 1; }
+	mkdir -p "$STATE_DIR" 2>/dev/null
+	_k=$(trust_key "$_path") || { echo "[x] cannot hash $_path"; return 1; }
+	grep -qxF "$_k" "$TRUST_FILE" 2>/dev/null && { echo "[=] already approved"; return 0; }
+	echo "$_k" >> "$TRUST_FILE"
+	echo "[+] approved: $(basename "$_path")"
+}
+
+revoke_script() {
+	_path="$1"
+	[ -f "$TRUST_FILE" ] || return 0
+	_tmp="$TRUST_FILE.tmp.$$"
+	grep -vF "$(echo "$_path")" "$TRUST_FILE" > "$_tmp" 2>/dev/null || : > "$_tmp"
+	mv -f "$_tmp" "$TRUST_FILE"
+	echo "[+] approval withdrawn: $(basename "$_path")"
+}
+
+
+# --- script migration ------------------------------------------------------
+# 1.6.0 replaced the shell scripts with the lua runtime. What has to happen on
+# upgrade: the old .sh files must stop running, the shipped ones must be gone
+# (they are bundled now and come from the module dir), and the stage lists have
+# to point at the new entries. Nothing is deleted before a snapshot is taken.
+write_stage_list() {
+	_file="$1"
+	shift
+	_tmp="$_file.tmp.$$"
+	: > "$_tmp"
+	for _line in "$@"; do echo "$_line" >> "$_tmp"; done
+	mv -f "$_tmp" "$_file" || { rm -f "$_tmp"; return 1; }
+}
+
+migrate_scripts() {
+	_marker="$STATE_DIR/scripts_migrated"
+	_ver="1.6.0"
+	mkdir -p "$PERSISTENT_DIR" "$USER_LUA_DIR" "$SCRATCH_ROOT" 2>/dev/null
+
+	if [ "$(cat "$_marker" 2>/dev/null)" = "$_ver" ]; then
+		echo "[=] script layout already migrated"
+		return 0
+	fi
+
+	echo "[+] migrating script layout to $_ver"
+	snapshot_configs "pre-migrate:$_ver" force >/dev/null 2>&1 && echo "[*] snapshot taken"
+
+	mkdir -p "$USER_SCRIPTS_DIR/legacy" 2>/dev/null
+	_moved=0
+	for _f in "$USER_SCRIPTS_DIR"/*.sh; do
+		[ -f "$_f" ] || continue
+		_b=$(basename "$_f")
+		case "$_b" in
+			nesusfsm_*)
+				# shipped by the module, never the user's own: the lua version
+				# replaces it and the old one must not be runnable any more
+				rm -f "$_f"
+				;;
+			*)
+				mv -f "$_f" "$USER_SCRIPTS_DIR/legacy/$_b" 2>/dev/null && _moved=$((_moved + 1))
+				;;
+		esac
+	done
+	[ "$_moved" -gt 0 ] && echo "[*] $_moved old shell script(s) kept in scripts/legacy (not executed)"
+
+	write_stage_list "$POSTFS_SCRIPTS_FILE" \
+		"bundled:spoof-uname.lua" \
+		"bundled:spoof-cmdline.lua"
+
+	write_stage_list "$BOOTCOMPLETED_SCRIPTS_FILE" \
+		"bundled:hide-maps.lua" \
+		"bundled:hide-paths-loop.lua" \
+		"bundled:clean-markers.lua"
+
+	# cron schedules referencing shell scripts are simply gone
+	_cron_tmp="$CRON_SCRIPTS_FILE.tmp.$$"
+	: > "$_cron_tmp"
+	[ -f "$CRON_SCRIPTS_FILE" ] && read_list "$CRON_SCRIPTS_FILE" | while IFS= read -r _l; do
+		case "$_l" in
+			*.sh) continue ;;
+			*) echo "$_l" >> "$_cron_tmp" ;;
+		esac
+	done
+	mv -f "$_cron_tmp" "$CRON_SCRIPTS_FILE" 2>/dev/null || rm -f "$_cron_tmp"
+
+	# the private scratch area defaults to a single run
+	if [ -f "$PERSISTENT_DIR/config.txt" ] && ! grep -q '^SCRATCH_PRIVATE_MODE=' "$PERSISTENT_DIR/config.txt" 2>/dev/null; then
+		printf '\nSCRATCH_PRIVATE_MODE=run\n' >> "$PERSISTENT_DIR/config.txt"
+	fi
+
+	mkdir -p "$STATE_DIR" 2>/dev/null
+	echo "$_ver" > "$_marker" 2>/dev/null
+	echo "[+] script layout migrated"
+}
+# --- end script migration ---
 
 show_status() {
 	echo "[*] kernel susfs : $(check_kernel_susfs && echo "CONFIG_KSU_SUSFS=y" || echo "not confirmed")"
@@ -485,7 +742,11 @@ show_help () {
 	printf " --apply-uname [file] \t\t\tset_uname from config\n"
 	printf " --apply-cmdline-bootconfig [file] \tset_cmdline_or_bootconfig from file\n"
 	printf " --apply-toggles <early|late> [file] \tapply hide_sus_mnts/enable_log/avc_log_spoofing from config\n"
-	printf " --run-script <file> \t\t\trun a user script from UserHub\n"
+	printf " --run-script <file.lua> \t\trun a user script from UserHub\n"
+	printf " --review <file.lua> [--json] \t\tlist what a script is allowed to do, no execution\n"
+	printf " --approve <file.lua> \t\t\tapprove this exact content (bound to its md5)\n"
+	printf " --revoke <file.lua> \t\t\twithdraw an approval\n"
+	printf " --migrate \t\t\t\tbring the script dir up to the current layout\n"
 	printf " --run-postfs-scripts \t\t\trun all UserHub scripts flagged for post-fs-data\n"
 	printf " --run-bootcompleted-scripts \t\trun all UserHub scripts flagged for boot-completed\n"
 	printf " --sync-cron-scripts \t\t\trebuild the cron schedule from scripts_cron.txt\n"
@@ -528,6 +789,11 @@ case "$1" in
 	--run-postfs-scripts) run_stage_scripts "$POSTFS_SCRIPTS_FILE"; exit ;;
 	--run-bootcompleted-scripts) run_stage_scripts "$BOOTCOMPLETED_SCRIPTS_FILE"; exit ;;
 	--sync-cron-scripts) sync_cron_scripts; exit ;;
+	--migrate) migrate_scripts; exit ;;
+	--scripts-json) NO_BANNER=1; scripts_json; exit ;;
+	--review) shift; review_script "$1" "$2"; exit ;;
+	--approve) shift; approve_script "$1"; exit ;;
+	--revoke) shift; revoke_script "$1"; exit ;;
 	--help) show_help; exit 0 ;;
 	*)
 		echo "[x] unknown option: ${1:-<none>}"

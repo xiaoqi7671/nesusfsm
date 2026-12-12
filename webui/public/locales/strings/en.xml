@@ -170,4 +170,10 @@
     <string name="backup_healed">Missing files restored</string>
     <string name="backup_nothing_to_heal">Nothing to restore</string>
     <string name="backup_restored">Config restored</string>
+    <string name="userhub_unapproved">needs approval</string>
+    <string name="userhub_review_title">%s - what it can do</string>
+    <string name="userhub_review_hint">This script has not run yet. It only runs after you approve this exact content; editing the file revokes that approval.</string>
+    <string name="userhub_review_confirm">Approve and run</string>
+    <string name="userhub_review_failed">The review produced no output. The script may be unreadable.</string>
+    <string name="userhub_approve_failed">Could not save the approval.</string>
 </resources>

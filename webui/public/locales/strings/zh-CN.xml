@@ -166,4 +166,10 @@
     <string name="credits_title">致谢</string>
     <string name="footer_susfs">SuSFS</string>
     <string name="footer_userhub">UserHub</string>
+    <string name="userhub_unapproved">未授权</string>
+    <string name="userhub_review_title">%s - 它能做什么</string>
+    <string name="userhub_review_hint">这个脚本还没运行过。只有你确认了当前内容它才会执行；脚本一旦改动，授权自动失效。</string>
+    <string name="userhub_review_confirm">确认并运行</string>
+    <string name="userhub_review_failed">审查没有输出，脚本可能读取不了。</string>
+    <string name="userhub_approve_failed">授权没有保存成功。</string>
 </resources>
