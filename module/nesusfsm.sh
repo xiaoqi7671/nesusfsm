@@ -192,6 +192,16 @@ append_to_default() {
 		/^[[:space:]]*#/ { print; next }
 		!seen[$0]++
 	' > "$tmp" || { rm -f "$tmp"; return 1; }
+
+	# identical result: do not touch the file at all. the shipped boot scripts
+	# run this on every boot, and rewriting an unchanged config is exactly the
+	# disk write the early stage is supposed to avoid
+	if [ -f "$default" ] && command -v cmp >/dev/null 2>&1 && cmp -s "$tmp" "$default"; then
+		rm -f "$tmp"
+		echo "[=] $default already up to date"
+		return 0
+	fi
+
 	mv -f "$tmp" "$default" || { rm -f "$tmp"; return 1; }
 
 	echo "[>] appended $src -> $default"

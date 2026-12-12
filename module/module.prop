@@ -1,6 +1,6 @@
 id=nesusfsm
 name=NeSuSFSM
-version=v1.5.0
-versionCode=10500
+version=v1.5.1
+versionCode=10501
 author=NeSuSFSM
 description=NewSuSFSManager | config-only, no LKM | one-tap reload | sus_paths_loop | UserHub scripts + cron | backup page with snapshots, restore and self-heal

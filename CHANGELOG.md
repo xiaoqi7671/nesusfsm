@@ -1,5 +1,19 @@
 # Changelog
 
+## [v1.5.1]
+
+### Fixed
+
+- **the shipped boot scripts rewrote their config file on every boot** even when
+  nothing had changed. They pass a list file to `--apply-*` on every boot by
+  design, and `append_to_default` merged it and then always `mv`'d the result
+  over `kstat_paths.txt` / `sus_paths.txt` / `sus_maps.txt` / `open_redirect.txt`
+  / `cmdline_or_bootconfig.txt` — so the mtime churned on every boot, during
+  post-fs-data, the one stage this module promises not to write in. The merge
+  result is now compared with the file first and an unchanged config is left
+  alone (`[=] <file> already up to date`), which also stops the pointless
+  autobackup attempt behind every no-op append
+
 ## [v1.5.0]
 
 Updates no longer ask for a reboot.
