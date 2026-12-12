@@ -223,7 +223,8 @@
             <div slot="content">
                 <div class="meta-form">
                     <md-outlined-text-field id="new-script-name" placeholder="my-script.lua" style="width: 100%;"></md-outlined-text-field>
-                    <md-outlined-text-field id="new-script-desc" style="width: 100%;" data-i18n-placeholder="meta_field_desc"></md-outlined-text-field>
+                    <label class="meta-field-label" data-i18n="meta_field_desc"></label>
+                    <md-outlined-text-field id="new-script-desc" style="width: 100%;"></md-outlined-text-field>
                     <label class="meta-field-label" data-i18n="meta_field_scratch"></label>
                     <select id="new-script-scratch" class="meta-select">
                         <option value="run" data-i18n="meta_scratch_run"></option>
@@ -251,7 +252,7 @@
                     <md-outlined-text-field id="meta-desc" style="width: 100%;"></md-outlined-text-field>
 
                     <label class="meta-field-label" for="meta-tags" data-i18n="meta_field_tags"></label>
-                    <md-outlined-text-field id="meta-tags" style="width: 100%;" data-i18n-placeholder="meta_field_tags_hint"></md-outlined-text-field>
+                    <md-outlined-text-field id="meta-tags" style="width: 100%;" placeholder="hiding, boot, tools"></md-outlined-text-field>
 
                     <label class="meta-field-label" for="meta-scratch" data-i18n="meta_field_scratch"></label>
                     <select id="meta-scratch" class="meta-select">
