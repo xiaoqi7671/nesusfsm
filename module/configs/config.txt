@@ -1,49 +1,4 @@
-# KEY=VALUE toggles, one per line, blank = skip that toggle
-#
-# hide_sus_mnts_for_non_su_procs: 0 = don't hide, 1 = hide all sus mounts
-#   for non-su processes (default 0 in kernel). Useful to set to 1 early
-#   (post-fs-data) if using ReZygisk without TreatWheel, to stop zygote
-#   from caching the sus mounts in memory, and set back to 0 later
-#   (boot-completed) to let kernel/zygisk unmount them for user processes —
-#   or just leave it enabled if you prefer.
-#
-# enable_log: 0 = disable susfs kernel log, 1 = enable
-#
-# enable_avc_log_spoofing: 0 = disable, 1 = spoof the sus 'su' tcontext as
-#   'u:r:priv_app:s0:c512,c768' in avc log, bypassing 'su' domain detection
-#   via /proc/<pid> enumeration (default 0 in kernel). Disable this when
-#   debugging permission/selinux issues.
-#
-# --- crash protection (all on by default) ---------------------------------
-#
-# enable_auto_backup: 1 = snapshot every tracked config file (default 1).
-#   Snapshots go to /data/adb/nesusfsm_backups, outside the config dir, so a
-#   truncated or wiped /data/adb/nesusfsm can still be recovered. A snapshot is
-#   taken after every config change and on a timer.
-#
-# auto_backup_interval: seconds between timer snapshots (default 1800).
-#   A snapshot is skipped when nothing changed, so this is not write churn.
-#
-# keep_backups: how many snapshots to keep, oldest pruned (default 12).
-#
-# backup_max_age_days: snapshots older than this are deleted (default 7).
-#   Snapshots are small, but they are not meant to accumulate forever.
-#
-# backup_max_mb: hard cap on the whole backup dir in MB (default 20).
-#   Oldest snapshots are dropped until it fits.
-#
-# backup_min_interval: minimum seconds between two AUTOMATIC snapshots
-#   (default 300). Manual `--backup` always runs. Snapshots are gzip'd with the
-#   tar that Android (toybox) or KernelSU (busybox) already ships.
-#
-# status_update_interval: seconds between module.prop status-line writes
-#   (default 600). The line is rewritten only when its text actually changes.
-#   Raising this lowers disk writes from the background service.
-#
-# status_min_uptime: seconds of uptime before ANY status write is allowed
-#   (default 120). Writing module.prop during early boot is what corrupts it
-#   after a crash, so this gate is not optional.
-#
+#id config.txt
 HIDE_SUS_MNTS_NON_SU=1
 ENABLE_LOG=0
 ENABLE_AVC_LOG_SPOOFING=1
@@ -58,7 +13,4 @@ BACKUP_MIN_INTERVAL=300
 STATUS_UPDATE_INTERVAL=600
 STATUS_MIN_UPTIME=120
 
-# private script scratch area: run = wiped at the start of every run (default),
-# persist = kept across reboots. this is a per-area setting, never per file.
-# the public area (scripts/scratch/shared) is always a single run.
 SCRATCH_PRIVATE_MODE=run

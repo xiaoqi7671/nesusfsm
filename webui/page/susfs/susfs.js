@@ -1,5 +1,5 @@
 import { exec } from 'kernelsu-alt';
-import { showPrompt, basePath, filePaths, applyFlags, runNesusfsm, fetchText, updateUIVisibility, backupAfterWrite } from '../../utils/util.js';
+import { showPrompt, basePath, moduleDirectory, filePaths, applyFlags, runNesusfsm, fetchText, updateUIVisibility, backupAfterWrite } from '../../utils/util.js';
 import { getString } from '../../utils/language.js';
 import { openEditor } from '../../utils/lazyEditor.js';
 import { FileSelector } from '../../utils/file_selector.js';
@@ -85,6 +85,10 @@ function buildBox(box) {
             <span class="entry-badge" id="badge-${box.key}">-</span>
         </div>
         <p class="box-description">${getString(box.description)}</p>
+        <details class="config-notes">
+            <summary>${getString('config_notes')}</summary>
+            <pre class="config-notes-body" id="notes-${box.key}"></pre>
+        </details>
         <div class="box-actions">
             <md-outlined-icon-button class="box-edit-btn" id="edit-${box.key}" title="${getString('box_edit')}">
                 <md-icon>${pencilIcon}</md-icon>
@@ -110,6 +114,20 @@ async function refreshBadges() {
         const count = await countEntries(filePaths[box.key]);
         const badge = document.getElementById(`badge-${box.key}`);
         if (badge) badge.textContent = getString('box_entry_count', count);
+    }
+}
+
+/**
+ * The notes that used to be comments inside the file now live in meta/<file>,
+ * so the editor stays pure data and the explanation is still one tap away.
+ * @returns {Promise<void>}
+ */
+async function refreshNotes() {
+    for (const box of CONFIG_BOXES) {
+        const el = document.getElementById(`notes-${box.key}`);
+        if (!el) continue;
+        const res = await exec(`sh ${moduleDirectory}/nesusfsm.sh --meta ${filePaths[box.key]}`);
+        el.textContent = ((res.stdout || '') + (res.stderr || '')).trim() || '-';
     }
 }
 
@@ -163,25 +181,17 @@ async function saveToggles() {
         values[key] = row.querySelector('md-switch').selected ? '1' : '0';
     });
 
-    const command = `
-        f="${basePath}/${filePaths.config}"
-        for kv in ${Object.entries(values).map(([k, v]) => `${k}=${v}`).join(' ')}; do
-            key=\${kv%%=*}
-            val=\${kv#*=}
-            if grep -q "^\${key}=" "$f" 2>/dev/null; then
-                sed -i "s/^\${key}=.*/\${key}=\${val}/" "$f"
-            else
-                echo "\${key}=\${val}" >> "$f"
-            fi
-        done
-    `;
-    const result = await exec(command);
-    if (result.errno !== 0) {
-        showPrompt(getString('global_save_fail'), false);
-        console.error('Failed to save toggles:', result.stderr);
-    } else {
-        backupAfterWrite(filePaths.config);
+    // one atomic write per key: sed -i can leave a truncated config if the
+    // process dies mid-write, and this file is rewritten at every boot
+    for (const [key, val] of Object.entries(values)) {
+        const result = await exec(`sh ${moduleDirectory}/nesusfsm.sh --set-config ${key} ${val}`);
+        if (result.errno !== 0) {
+            showPrompt(getString('global_save_fail'), false);
+            console.error('Failed to save toggle:', key, result.stderr);
+            return;
+        }
     }
+    backupAfterWrite(filePaths.config);
 }
 
 function setupToggles() {
@@ -204,7 +214,14 @@ async function openConfigEditor(key) {
         const target = `${basePath}/${fileName}`;
         // a zero-byte file is indistinguishable from a crash-truncated one, so
         // --self-heal would keep restoring the old version over it
-        const body = newContent.trim() || '# empty';
+        // a config file always keeps its sentinel as the first line: that is the
+        // only comment left in it, everything else moved to meta/<file>
+        const name = fileName.split('/').pop();
+        let body = newContent.trim();
+        if (body.startsWith('#id ')) {
+            body = body.split('\n').filter(l => !/^#id /.test(l)).join('\n').trim();
+        }
+        body = `#id ${name}` + (body ? '\n' + body : '');
         const command = `
             cat << 'nesusfsmEditorEOF' > ${target}.tmp
 ${body}
@@ -229,6 +246,7 @@ export function mount() {
 
     setupBoxActions();
     setupToggles();
+    refreshNotes();
 }
 
 const playIcon2 = `<svg xmlns="http://www.w3.org/2000/svg" height="34px" viewBox="0 -960 960 960" width="34px"><path d="M320-200v-560l440 280-440 280Z"/></svg>`;

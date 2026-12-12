@@ -44,6 +44,13 @@ The early/late split is not cosmetic. Everything that must see the pre-mount sta
 
 ## Config files
 
+Every config file starts with one comment line, `#id <name>`, and that is the
+only comment in it. All notes live in `meta/<name>`: `nesusfsm --meta sus_paths.txt`
+prints them, the WebUI shows them above the editor. A rewrite from any tool can
+therefore never eat the explanation, and the file stays pure data.
+
+## Config files
+
 All of them live in `/data/adb/nesusfsm` and are plain text, one entry per line, `#` for comments.
 
 | File | Purpose | Applied |

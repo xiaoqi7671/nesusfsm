@@ -237,3 +237,23 @@
     color: #ffb74d;
     white-space: nowrap;
 }
+
+/* script settings: region-level switches, not per-file */
+.settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.settings-label {
+    margin: 0;
+    font-size: 0.9rem;
+}
+
+.settings-hint {
+    margin: 2px 0 0;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    opacity: 0.65;
+}

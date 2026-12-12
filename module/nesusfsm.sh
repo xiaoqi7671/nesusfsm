@@ -27,7 +27,7 @@ versionCode=$(grep versionCode $MODDIR/module.prop | sed 's/versionCode=//g' )
 
 # machine-readable modes must emit nothing but JSON on stdout
 case "$1" in
-	--backups-json|--backup-status-json|--scripts-json|--review) NO_BANNER=1 ;;
+	--backups-json|--backup-status-json|--scripts-json|--review|--meta|--set-config) NO_BANNER=1 ;;
 esac
 
 [ -z "$WEBUI_QUIET" ] && [ "${NO_BANNER:-0}" != "1" ] && banner
@@ -258,7 +258,8 @@ apply_list() {
 	if [ -f "$file" ] && [ -z "$NESUSFSM_EARLY" ]; then
 		tmp="${file}.tmp.$$"
 		$AWK '
-			/^[[:space:]]*#/ { print; next }
+			/^#id / { print; next }
+			/^[[:space:]]*#/ { next }
 			/^[[:space:]]*$/ { next }
 			!seen[$0]++
 		' "$file" > "$tmp"
@@ -295,9 +296,17 @@ append_to_default() {
 	# merge into a temp file, dedupe, then rename over the old one
 	tmp="${default}.tmp.$$"
 	{ cat "$default" 2>/dev/null; cat "$src"; } | $AWK '
-		/^[[:space:]]*#/ { print; next }
+		/^#id / { print; next }
+		/^[[:space:]]*#/ { next }
 		!seen[$0]++
 	' > "$tmp" || { rm -f "$tmp"; return 1; }
+
+	# exactly one comment line survives in a config file: the #id sentinel
+	# that names it. every human note lives in meta/<file> instead.
+	case "$(head -n1 "$tmp" 2>/dev/null)" in
+		"#id "*) : ;;
+		*) { echo "#id $(basename "$default")"; cat "$tmp"; } > "$tmp.h" && mv -f "$tmp.h" "$tmp" ;;
+	esac
 
 	# identical result: do not touch the file at all. the shipped boot scripts
 	# run this on every boot, and rewriting an unchanged config is exactly the
@@ -588,6 +597,56 @@ scripts_json() {
 	printf ']\n'
 }
 
+# comments used to live inside the config files, interleaved with the data, and
+# a rewrite from any tool could eat them. 1.6.1 splits them out: a config file
+# keeps exactly one comment line, "#id <name>", and every note moves to
+# meta/<name>, seeded from the module and then never written again.
+migrate_comments() {
+	_src="${NESUSFSM_SRC_DIR:-$MODDIR}"
+	_marker="$STATE_DIR/comments_migrated"
+	_ver="1.6.1"
+
+	[ "$(cat "$_marker" 2>/dev/null)" = "$_ver" ] && return 0
+
+	mkdir -p "$PERSISTENT_DIR/meta" 2>/dev/null
+	if [ -d "$_src/configs/meta" ]; then
+		for _m in "$_src/configs/meta/"*; do
+			[ -f "$_m" ] || continue
+			[ -f "$PERSISTENT_DIR/meta/$(basename "$_m")" ] ||
+				cp -f "$_m" "$PERSISTENT_DIR/meta/" 2>/dev/null
+		done
+	fi
+
+	for _f in $SAFE_LIST; do
+		_p="$PERSISTENT_DIR/$_f"
+		[ -f "$_p" ] || continue
+
+		# anything that is a comment but not the sentinel is the user's (or the
+		# old shipped) note: move it, never silently delete it
+		_extra=$(grep '^[[:space:]]*#' "$_p" 2>/dev/null | grep -v '^#id ' | grep -v '^[[:space:]]*$')
+		if [ -n "$_extra" ]; then
+			_m="$PERSISTENT_DIR/meta/$_f"
+			{
+				[ -f "$_m" ] && cat "$_m"
+				echo
+				echo "## moved out of $_f on 1.6.1"
+				echo
+				echo "$_extra" | sed 's/^[[:space:]]*# \{0,1\}//'
+			} > "$_m.tmp.$$" && mv -f "$_m.tmp.$$" "$_m"
+			echo "[*] $_f: notes moved to meta/$_f"
+		fi
+
+		_tmp="$_p.tmp.$$"
+		{ echo "#id $_f"; grep -v '^[[:space:]]*#' "$_p" 2>/dev/null; } > "$_tmp" || { rm -f "$_tmp"; continue; }
+		cmp -s "$_tmp" "$_p" 2>/dev/null || mv -f "$_tmp" "$_p"
+		rm -f "$_tmp"
+	done
+
+	mkdir -p "$STATE_DIR" 2>/dev/null
+	echo "$_ver" > "$_marker" 2>/dev/null
+	echo "[+] config notes separated into meta/"
+}
+
 # --- script trust ----------------------------------------------------------
 # a user script only runs after the user looked at what it does and approved
 # that exact content. the approval is bound to the md5, so editing the file
@@ -646,6 +705,12 @@ migrate_scripts() {
 	_ver="1.6.0"
 	mkdir -p "$PERSISTENT_DIR" "$USER_LUA_DIR" "$SCRATCH_ROOT" 2>/dev/null
 
+	# the shipped shell wrappers are never the user's: sweep them even when the
+	# rest of the migration already ran, so a half-finished upgrade heals itself
+	for _s in "$USER_SCRIPTS_DIR"/nesusfsm_*.sh; do
+		[ -f "$_s" ] && { rm -f "$_s"; echo "[*] removed shipped wrapper: $(basename "$_s")"; }
+	done
+
 	if [ "$(cat "$_marker" 2>/dev/null)" = "$_ver" ]; then
 		echo "[=] script layout already migrated"
 		return 0
@@ -697,11 +762,45 @@ migrate_scripts() {
 		printf '\nSCRATCH_PRIVATE_MODE=run\n' >> "$PERSISTENT_DIR/config.txt"
 	fi
 
+	migrate_comments
+
 	mkdir -p "$STATE_DIR" 2>/dev/null
 	echo "$_ver" > "$_marker" 2>/dev/null
 	echo "[+] script layout migrated"
 }
 # --- end script migration ---
+
+# one KEY=VALUE line in config.txt, atomically. the WebUI uses this for its
+# switches so a toggle can never leave a half-written file behind.
+set_config() {
+	_k="$1"
+	_v="$2"
+	case "$_k" in
+		''|*[!A-Z0-9_]*) echo "[x] invalid config key: $_k"; return 1 ;;
+	esac
+	_f="$PERSISTENT_DIR/config.txt"
+	[ -f "$_f" ] || { echo "#id config.txt" > "$_f"; }
+	_a=$($AWK -v k="$_k" -v v="$_v" -v id="$(head -n1 "$_f" 2>/dev/null)" '
+		BEGIN { if (id ~ /^#id /) print id; else print "#id config.txt"; done = 0 }
+		/^#id / { next }
+		index($0, k "=") == 1 { if (!done) { print k "=" v; done = 1 }; next }
+		{ print }
+		END { if (!done) print k "=" v }
+	' "$_f") || return 1
+	printf '%s\n' "$_a" | atomic_write "$_f" || return 1
+	echo "[>] $_k=$_v"
+	autobackup "set:$_k"
+}
+
+# the human notes for a config file live outside it now
+show_meta() {
+	_n="$1"
+	[ -z "$_n" ] && { echo "[x] usage: --meta <config file name>"; return 1; }
+	_m="$PERSISTENT_DIR/meta/$_n"
+	[ -f "$_m" ] || _m="$MODDIR/configs/meta/$_n"
+	[ -f "$_m" ] || { echo "[*] no notes for $_n"; return 0; }
+	cat "$_m"
+}
 
 show_status() {
 	echo "[*] kernel susfs : $(check_kernel_susfs && echo "CONFIG_KSU_SUSFS=y" || echo "not confirmed")"
@@ -747,6 +846,8 @@ show_help () {
 	printf " --approve <file.lua> \t\t\tapprove this exact content (bound to its md5)\n"
 	printf " --revoke <file.lua> \t\t\twithdraw an approval\n"
 	printf " --migrate \t\t\t\tbring the script dir up to the current layout\n"
+	printf " --meta <file> \t\t\tdisplay the notes that used to sit inside that config\n"
+	printf " --set-config <KEY> <value> \t\tset one config.txt value atomically\n"
 	printf " --run-postfs-scripts \t\t\trun all UserHub scripts flagged for post-fs-data\n"
 	printf " --run-bootcompleted-scripts \t\trun all UserHub scripts flagged for boot-completed\n"
 	printf " --sync-cron-scripts \t\t\trebuild the cron schedule from scripts_cron.txt\n"
@@ -790,6 +891,8 @@ case "$1" in
 	--run-bootcompleted-scripts) run_stage_scripts "$BOOTCOMPLETED_SCRIPTS_FILE"; exit ;;
 	--sync-cron-scripts) sync_cron_scripts; exit ;;
 	--migrate) migrate_scripts; exit ;;
+	--meta) shift; show_meta "$1"; exit ;;
+	--set-config) shift; set_config "$1" "$2"; exit ;;
 	--scripts-json) NO_BANNER=1; scripts_json; exit ;;
 	--review) shift; review_script "$1" "$2"; exit ;;
 	--approve) shift; approve_script "$1"; exit ;;

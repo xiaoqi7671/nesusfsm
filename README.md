@@ -22,7 +22,7 @@ If you already have built-in SuSFS, you usually get three problems:
    process is spawned
 2. there is no way to reapply everything without rebooting — `nesusfsm --reload`
    (and the module Action button) does exactly that
-3. scripts can only be run by hand — UserHub imports `.sh` files, runs them on demand,
+3. scripts run in a whitelist sandbox — UserHub imports `.lua` files, each one needs
    at `post-fs-data`, at `boot-completed`, or on a cron schedule
 
 ## Requirements
@@ -142,7 +142,7 @@ nesusfsm --self-heal                # restore missing / truncated files
  --apply-uname [file]                  set_uname from config
  --apply-cmdline-bootconfig [file]     set_cmdline_or_bootconfig from file
  --apply-toggles <early|late> [file]   apply config.txt toggles
- --run-script <file>                   run a .sh from UserHub
+ --run-script <file.lua>               run a user script (approval required)
  --run-postfs-scripts                  run scripts flagged for post-fs-data
  --run-bootcompleted-scripts           run scripts flagged for boot-completed
  --sync-cron-scripts                   rebuild the cron schedule

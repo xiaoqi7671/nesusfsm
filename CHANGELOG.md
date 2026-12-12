@@ -1,5 +1,29 @@
 # Changelog
 
+## [v1.6.1]
+
+### Changed
+
+- **config files carry exactly one comment line now**: `#id <file name>`. Every
+  human note moved to `meta/<file>`, seeded from the module and never rewritten
+  by a tool again, so a boot-time list rewrite can no longer eat the comments.
+  `nesusfsm --meta sus_paths.txt` prints them; the WebUI shows them in a
+  collapsible panel above each editor
+- **migrating notes is lossless**: on upgrade every comment found in the user's
+  config is appended to `meta/<file>` under a `moved out of ... on 1.6.1`
+  heading, then the file is rewritten with the sentinel plus its data
+- **`--set-config KEY VALUE`**: one atomic config write. The toggles on the susfs
+  page use it instead of `sed -i`, which could truncate the file on a crash
+- **shipped shell wrappers are swept on every migrate**, even when the marker
+  says the layout is already migrated, so a half-finished upgrade heals itself
+
+### Added
+
+- **WebUI**: importing a script now opens the review dialog and only the confirm
+  button approves it; a "keep private scratch across reboots" switch on the
+  UserHub page drives `SCRATCH_PRIVATE_MODE`; new scripts are `.lua` with a
+  template; the empty state and import copy no longer talk about `.sh`
+
 ## [v1.6.0]
 
 ### Changed

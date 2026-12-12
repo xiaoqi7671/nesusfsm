@@ -87,3 +87,27 @@
 #apply-toggles {
     flex: 1;
 }
+
+/* notes moved out of the config files, shown above the editor */
+.config-notes {
+    margin: 8px 0 4px;
+    font-size: 0.8rem;
+}
+
+.config-notes summary {
+    cursor: pointer;
+    opacity: 0.75;
+}
+
+.config-notes-body {
+    margin: 6px 0 0;
+    padding: 10px;
+    max-height: 220px;
+    overflow: auto;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.28);
+    font-family: ui-monospace, "Cascadia Mono", monospace;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+}

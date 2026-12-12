@@ -1,2 +1,3 @@
+#id scripts_postfs.txt
 bundled:spoof-uname.lua
 bundled:spoof-cmdline.lua

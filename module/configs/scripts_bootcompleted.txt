@@ -1,3 +1,4 @@
+#id scripts_bootcompleted.txt
 bundled:hide-maps.lua
 bundled:hide-paths-loop.lua
 bundled:clean-markers.lua

@@ -45,7 +45,7 @@ fi
 clean_backup_leftovers
 rmdir "$BACKUP_ROOT/.lock" 2>/dev/null
 
-WEBUI_QUIET=1 sh "$MODDIR/nesusfsm.sh" --migrate 2>&1 | while IFS= read -r l; do echo "    $l"; done
+NESUSFSM_SRC_DIR="$MODDIR" WEBUI_QUIET=1 sh "$MODDIR/nesusfsm.sh" --migrate 2>&1 | while IFS= read -r l; do echo "    $l"; done
 
 WEBUI_QUIET=1 sh "$MODDIR/nesusfsm.sh" --sync-cron-scripts 2>&1 | while IFS= read -r l; do echo "    $l"; done
 

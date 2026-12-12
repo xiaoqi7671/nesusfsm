@@ -200,6 +200,6 @@ else
 fi
 
 # script layout: shell scripts -> lua runtime, stage lists rewritten once
-sh "$MODPATH/nesusfsm.sh" --migrate 2>&1 | while IFS= read -r l; do ui_print "    $l"; done
+NESUSFSM_SRC_DIR="$MODPATH" sh "$MODPATH/nesusfsm.sh" --migrate 2>&1 | while IFS= read -r l; do ui_print "    $l"; done
 
 # EOF

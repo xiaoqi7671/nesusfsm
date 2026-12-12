@@ -59,7 +59,7 @@
     <string name="toggle_avc_spoof_desc">在 AVC 日志枚举中隐藏 su 域。</string>
     <string name="toggles_apply">应用</string>
     <!-- UserHub -->
-    <string name="userhub_empty">尚无脚本。 点击 + 创建一个，或者导入 .sh 文件。</string>
+    <string name="userhub_empty">尚无脚本。点 + 新建一个，或者导入 .lua 文件。</string>
     <string name="userhub_stage_bootcompleted">启动完成</string>
     <string name="userhub_cron_label">日程安排</string>
     <string name="userhub_cron_off">不定时</string>
@@ -172,4 +172,9 @@
     <string name="userhub_review_confirm">确认并运行</string>
     <string name="userhub_review_failed">审查没有输出，脚本可能读取不了。</string>
     <string name="userhub_approve_failed">授权没有保存成功。</string>
+    <string name="userhub_scratch_title">脚本草稿区</string>
+    <string name="userhub_scratch_private">私有草稿跨重启保留</string>
+    <string name="userhub_scratch_private_hint">关闭：私有区每轮开始时清空。开启：跨重启保留。这是整个区域的设置，不能按单个文件设。公共区固定单轮。</string>
+    <string name="userhub_import_lua_only">只能导入 .lua 脚本，shell 脚本不再执行。</string>
+    <string name="config_notes">说明</string>
 </resources>

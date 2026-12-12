@@ -72,7 +72,7 @@
     <string name="toggle_avc_spoof_desc">Hides the su domain from AVC log enumeration.</string>
     <string name="toggles_apply">Apply</string>
     <!-- UserHub -->
-    <string name="userhub_empty">No scripts yet. Tap + to create one, or import a .sh file.</string>
+    <string name="userhub_empty">No scripts yet. Tap + to create one, or import a .lua file.</string>
     <string name="userhub_stage_postfs">post-fs-data</string>
     <string name="userhub_stage_bootcompleted">boot-completed</string>
     <string name="userhub_cron_label">Schedule</string>
@@ -176,4 +176,9 @@
     <string name="userhub_review_confirm">Approve and run</string>
     <string name="userhub_review_failed">The review produced no output. The script may be unreadable.</string>
     <string name="userhub_approve_failed">Could not save the approval.</string>
+    <string name="userhub_scratch_title">Script scratch areas</string>
+    <string name="userhub_scratch_private">Keep private scratch across reboots</string>
+    <string name="userhub_scratch_private_hint">Off: the private area is wiped at the start of every run. On: it survives reboots. This is one setting for the whole area, not per file. The shared area is always a single run.</string>
+    <string name="userhub_import_lua_only">Only .lua scripts can be imported. Shell scripts are not executed any more.</string>
+    <string name="config_notes">Notes</string>
 </resources>

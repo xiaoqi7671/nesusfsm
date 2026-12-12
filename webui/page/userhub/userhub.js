@@ -875,14 +875,48 @@ async function importScript() {
     const path = await FileSelector.getFilePath('lua');
     if (!path) return;
     const name = path.split('/').pop();
+    if (!name.toLowerCase().endsWith('.lua')) {
+        showPrompt(getString('userhub_import_lua_only'), false);
+        return;
+    }
     const dest = `${scriptsDir}/user/${name}`;
     const result = await exec(`cp "${path}" "${dest}" && chmod 644 "${dest}"`);
-    if (result.errno === 0) {
-        showPrompt(getString('userhub_imported', name));
-    } else {
+    if (result.errno !== 0) {
         showPrompt(getString('global_save_fail'), false);
+        return;
     }
+    showPrompt(getString('userhub_imported', name));
     deferredRefresh();
+
+    // importing is not trusting: show what the file can do and let the user
+    // decide. cancelling keeps the file, it just never runs.
+    const review = await exec(`sh ${moduleDirectory}/nesusfsm.sh --review "${dest}"`);
+    showReviewDialog({ name }, (review.stdout || '') + (review.stderr || ''), async () => {
+        await exec(`sh ${moduleDirectory}/nesusfsm.sh --approve "${dest}"`);
+        deferredRefresh();
+    });
+}
+
+/**
+ * Private scratch area policy. One switch for the whole area: the directory is
+ * per script, but "wipe every run or keep it" is a property of the area.
+ */
+async function setupScratchSetting() {
+    const sw = document.getElementById('scratch-private-mode');
+    if (!sw) return;
+    const res = await exec(`grep '^SCRATCH_PRIVATE_MODE=' "${basePath}/config.txt" 2>/dev/null`);
+    const val = ((res.stdout || '').split('=')[1] || '').trim() || 'run';
+    sw.selected = val === 'persist';
+    let suppress = true;
+    sw.addEventListener('change', async () => {
+        if (suppress) { suppress = false; return; }
+        await exec(`sh ${moduleDirectory}/nesusfsm.sh --set-config SCRATCH_PRIVATE_MODE ${sw.selected ? 'persist' : 'run'}`);
+    });
+    suppress = false;
+    const paths = document.getElementById('scratch-paths');
+    if (paths) {
+        paths.textContent = `${basePath}/scripts/scratch/priv/<id>  ·  ${basePath}/scripts/scratch/shared`;
+    }
 }
 
 const plusIcon = `<svg xmlns="http://www.w3.org/2000/svg" height="34px" viewBox="0 -960 960 960" width="34px"><path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z"/></svg>`;
@@ -898,6 +932,7 @@ function setFabIcons() {
 }
 
 export function mount() {
+    setupScratchSetting();
     const sortBtn = document.getElementById('sort-btn');
     const sortDialog = document.getElementById('sort-dialog');
     const closeBtn = sortDialog.querySelector('.close-btn');
