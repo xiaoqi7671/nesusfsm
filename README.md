@@ -176,10 +176,15 @@ Open the module page in KernelSU Manager. Home / SUSFS / UserHub / Backup / More
 
 ## Documentation
 
-The in-app documents live in `webui/docs/` as Markdown and are imported with
-`?raw` at build time, so they are bundled into the WebUI bundle: opening a
-document is instant and works offline, with nothing fetched from GitHub.
-English and Simplified Chinese editions ship side by side
+- `MAINTAINING.md` — the maintenance handbook: three-layer data model, where every
+  file lives, the snapshot subsystem, the debugging playbook, and the designs
+  that were tried and rejected. Read it before changing anything.
+- `VERSIONING.md` — version and core-API numbering rules.
+- `CHANGELOG.md` — what changed in each release and why.
+
+The in-app documents live in `public/docs/` and are fetched on demand, so
+opening one document does not load the others and nothing is bundled into the
+initial payload. English and Simplified Chinese editions ship side by side
 (`usage.md` / `usage_zh-CN.md`, and the same for `hiding`, `backup`, `faq`,
 `localize`). Adding a language means adding `<name>_<lang>.md` and extending the
 resolver in `webui/utils/docs.js`.
