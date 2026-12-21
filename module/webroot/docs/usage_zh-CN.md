@@ -58,6 +58,7 @@
 | `config.txt` | `KEY=VALUE` 开关：挂载隐藏、日志、AVC 伪装、备份与状态调优 | 早期 + 后期 |
 | `sus_paths.txt` | 用 `add_sus_path` 隐藏的路径（静态路径） | 后期 |
 | `sus_paths_loop.txt` | 每次应用进程启动时用 `add_sus_path_loop` 重新标记的路径（会被重建的路径） | 后期 |
+| `app_hide.txt` | WebUI「Root 应用目录隐藏」里勾选的包名；只对已存在的 `Android/data` 与 `Android/obb` 沙盒目录调用 `add_sus_path_loop` 隐藏 | 后期 |
 | `sus_maps.txt` | 用 `add_sus_map` 从 `/proc/<pid>/maps` 隐藏的库路径 | 后期 |
 | `kstat_paths.txt` | 伪装 `stat` 的路径：早期 `add_sus_kstat` 暂存，后期 `update_sus_kstat` 提交 | 早期 + 后期 |
 | `uname.txt` | 对全部进程伪装 `release=` / `version=`（`default` 表示保留真值） | 早期 |

@@ -1,5 +1,36 @@
 # Changelog
 
+## [v2.6.0]
+
+### Added
+
+- **Root app directory hiding**: a dedicated card on the SuSFS page lets you pick
+  apps that already have root. For each selected package, the module checks
+  `/data/media/0/Android/data/<pkg>` and `/data/media/0/Android/obb/<pkg>` and
+  hides only the directories that exist through `add_sus_path_loop`, adding both
+  the `/data/media/0` form and the `/sdcard` form
+- Selections are stored in a separate `app_hide.txt` file, not in
+  `sus_paths_loop.txt`, so the normal path lists stay untouched; the file is
+  included in backups and restored by self-heal. Ticking or unticking an app
+  saves it automatically (debounced atomic write)
+- The card has its own **Apply** button, matching the other config boxes: it
+  flushes any pending save and only runs `--apply-app-hide` for the selected
+  apps in `app_hide.txt`
+- The kernel toggles card was moved below this section
+- Checkboxes use a custom themed style instead of the native widget
+- `--apply-app-hide` CLI subcommand
+
+### Notes
+
+- The card only lists user-installed apps and shows `data` / `obb` badges for
+  directories that currently exist
+- SUSFS path hiding is global. Only select apps granted root: a normal app may
+  lose access to its own external sandbox, while a root process can still read
+  and write a hidden directory
+- Unchecking an app is saved automatically, but the kernel flag already applied
+  is cleared on the next boot
+
+
 ## [v2.5.0]
 
 Snapshot metadata used to be readable only by decompressing the archive, so the

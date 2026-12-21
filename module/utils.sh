@@ -24,7 +24,7 @@ BOOT_STAGE_FILE="$STATE_DIR/boot_stage"
 MODULE_PROP_KEEP="$BACKUP_ROOT/module.prop.keep"
 
 # every file this module rewrites or reads at boot: treated as unsafe storage
-SAFE_LIST="config.txt sus_paths.txt sus_paths_loop.txt sus_maps.txt kstat_paths.txt open_redirect.txt uname.txt cmdline_or_bootconfig.txt scripts_postfs.txt scripts_bootcompleted.txt scripts_cron.txt"
+SAFE_LIST="config.txt sus_paths.txt sus_paths_loop.txt app_hide.txt sus_maps.txt kstat_paths.txt open_redirect.txt uname.txt cmdline_or_bootconfig.txt scripts_postfs.txt scripts_bootcompleted.txt scripts_cron.txt"
 
 # state that belongs to the user's decisions rather than to the module's
 # runtime: an approval costs a review to redo, a capability switch costs a

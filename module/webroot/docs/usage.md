@@ -60,6 +60,7 @@ All of them live in `/data/adb/nesusfsm` and are plain text, one entry per line,
 | `config.txt` | `KEY=VALUE` toggles: mount hiding, logging, AVC spoofing, backup and status tuning | early + late |
 | `sus_paths.txt` | Paths hidden with `add_sus_path` (static paths) | late |
 | `sus_paths_loop.txt` | Paths re-flagged with `add_sus_path_loop` on every app spawn (paths that get recreated) | late |
+| `app_hide.txt` | Package names selected in the WebUI Root App Directory Hiding card; their existing `Android/data` and `Android/obb` sandbox dirs are hidden via `add_sus_path_loop` | late |
 | `sus_maps.txt` | Library paths hidden from `/proc/<pid>/maps` via `add_sus_map` | late |
 | `kstat_paths.txt` | Paths whose `stat` is spoofed: staged `add_sus_kstat` early, committed `update_sus_kstat` late | early + late |
 | `uname.txt` | `release=` / `version=` spoofed for all processes (`default` keeps the real value) | early |

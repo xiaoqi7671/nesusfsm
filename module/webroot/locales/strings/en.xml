@@ -68,6 +68,20 @@
     <string name="susfs_uname_desc">Spoofs the kernel release and version reported to all processes.</string>
     <string name="susfs_cmdline_title">Cmdline / Bootconfig</string>
     <string name="susfs_cmdline_desc">Spoofs the content of /proc/cmdline or /proc/bootconfig from a prepared file.</string>
+
+    <!-- Root app directory hiding -->
+    <string name="app_hide_title">Root App Directory Hiding</string>
+    <string name="app_hide_desc">Pick apps that already have root. Only their existing external sandbox directories (Android/data and Android/obb) are hidden. Ticking an app saves app_hide.txt automatically, separate from sus_paths_loop.txt; Apply only applies the apps selected in this section.</string>
+    <string name="app_hide_warning">Only select apps granted root. SUSFS path hiding is global, so a normal app may lose access to its own external directory; a root app can still read and write it through root.</string>
+    <string name="app_hide_search_placeholder">Search app name or package</string>
+    <string name="app_hide_rescan">Rescan apps</string>
+    <string name="app_hide_apply">Apply</string>
+    <string name="app_hide_no_dir">no external dir</string>
+    <string name="app_hide_empty">No apps found</string>
+    <string name="app_hide_scanning">Scanning apps…</string>
+    <string name="app_hide_scan_fail">Failed to scan apps</string>
+    <string name="app_hide_reboot_note">Unchecking an app removes its entry on the next boot; the current kernel flag cannot be undone without a reboot.</string>
+
     <!-- Config box actions -->
     <string name="box_edit">Edit</string>
     <string name="box_apply">Apply</string>

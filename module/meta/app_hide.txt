@@ -1,0 +1,27 @@
+# app_hide.txt
+
+one package name per line, chosen in the WebUI "Root app directory hiding" card
+
+only packages you select are listed here. this file is kept separate from
+sus_paths.txt / sus_paths_loop.txt on purpose: the WebUI generates the actual
+hide paths from these package names at apply time, so a user editing the
+regular path lists will not accidentally delete them.
+
+for every listed package this module checks whether these directories exist:
+  /data/media/0/Android/data/<pkg>
+  /data/media/0/Android/obb/<pkg>
+only existing directories are hidden, using add_sus_path_loop, and both the
+/data/media/0 form and the /sdcard form are added (without HMA vold app-data
+support the /sdcard form stays reachable through /data/media/0 and vice versa).
+
+ONLY select apps that have root: SUSFS path hiding is global and also hides
+the path from the app's own non-root processes, while a root process can still
+read and write the hidden directory. hiding a normal app's own Android/data
+directory can break that app's external storage access.
+
+scope: primary user 0 only (/data/media/0 and /sdcard). work profile / dual-app
+users (for example 10 or 999) are not enumerated by this version; a selected
+package with no primary-user sandbox directories is skipped silently.
+
+unchecking a package removes it from app_hide.txt on save, but add_sus_path_loop
+entries already registered in the kernel are cleared on the next boot.

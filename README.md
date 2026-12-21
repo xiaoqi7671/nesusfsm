@@ -1,5 +1,14 @@
 # NeSuSFSM — NewSuSFSManager
 
+<p>
+  <img src="https://img.shields.io/badge/AI--assisted-Doubao%20Work-6B5CE7" alt="AI-assisted">
+  <img src="https://img.shields.io/badge/Model-DeepSeek%204.1%201214-4D6BFE" alt="DeepSeek 4.1 1214">
+  <img src="https://img.shields.io/badge/License-GPL--3.0--only-555" alt="GPL-3.0-only">
+</p>
+
+> [!NOTE]
+> **AI 声明 / AI assistance notice:** 本仓库的部分改动由豆包工作（Doubao Work）中的 **DeepSeek 4.1 1214** 模型辅助完成；所有改动均经维护者审核后提交。
+
 A KernelSU module + WebUI that manages SuSFS **configuration only**.
 
 `nesusfsm` is derived from [ReSuSFS](https://github.com/ahmed-alnassif/ReSuSFS) by

@@ -1,4 +1,4 @@
-import { exec } from 'kernelsu-alt';
+import { exec, listPackages, getPackagesInfo } from 'kernelsu-alt';
 import { showPrompt, basePath, moduleDirectory, filePaths, applyFlags, runNesusfsm, fetchText, updateUIVisibility, backupAfterWrite } from '../../utils/util.js';
 import { getString } from '../../utils/language.js';
 import { openEditor } from '../../utils/lazyEditor.js';
@@ -155,6 +155,243 @@ async function applyCustomFile(key) {
     runNesusfsm(applyFlags[key], path);
 }
 
+
+// Root-app external sandbox hiding (app_hide.txt, kept separate from the path
+// list files so editing sus_paths_loop.txt cannot delete these selections).
+
+const APP_HIDE_FILE = `${basePath}/${filePaths.app_hide}`;
+let appHideApps = [];
+let appHideSelected = new Set();
+let appHideLoaded = false;
+let appHideLoading = false;
+
+function appHideBadge() {
+    const badge = document.getElementById('app-hide-badge');
+    if (badge) badge.textContent = getString('box_entry_count', appHideSelected.size);
+}
+
+async function loadAppHide(force = false) {
+    if (appHideLoading || (appHideLoaded && !force)) return;
+    appHideLoading = true;
+    const listEl = document.getElementById('app-hide-list');
+    if (listEl) listEl.innerHTML = `<div class="app-hide-empty">${getString('app_hide_scanning')}</div>`;
+    try {
+        const sel = await exec(`cat "${APP_HIDE_FILE}" 2>/dev/null`);
+        const selected = new Set();
+        String(sel.stdout || '').split('\n').forEach(line => {
+            const s = line.trim();
+            if (!s || s.startsWith('#')) return;
+            selected.add(s);
+        });
+        appHideSelected = selected;
+
+        const dirRes = await exec('for d in /data/media/0/Android/data/* /data/media/0/Android/obb/*; do [ -d "$d" ] || continue; echo "$d"; done 2>/dev/null');
+        const dirs = new Map();
+        String(dirRes.stdout || '').split('\n').forEach(line => {
+            const m = line.trim().match(/^\/data\/media\/0\/Android\/(data|obb)\/([^/]+)$/);
+            if (!m) return;
+            const entry = dirs.get(m[2]) || {};
+            entry[m[1]] = true;
+            dirs.set(m[2], entry);
+        });
+
+        let pkgs = [];
+        try {
+            pkgs = await listPackages('user');
+        } catch (e) {
+            console.warn('listPackages failed, falling back to pm:', e);
+        }
+        if (!Array.isArray(pkgs) || pkgs.length === 0) {
+            const r = await exec('pm list packages -3 2>/dev/null');
+            pkgs = String(r.stdout || '').split('\n')
+                .map(l => l.trim().replace(/^package:/, ''))
+                .filter(Boolean);
+        }
+        pkgs = Array.from(new Set(pkgs.concat(Array.from(appHideSelected))));
+
+        let infos = [];
+        if (pkgs.length > 0) {
+            try {
+                const raw = await getPackagesInfo(pkgs);
+                infos = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+            } catch (e) {
+                console.warn('getPackagesInfo failed:', e);
+            }
+        }
+        const infoMap = new Map();
+        infos.forEach(it => {
+            const name = it && (it.packageName || it.package);
+            if (name) infoMap.set(name, it);
+        });
+
+        appHideApps = pkgs.map(pkg => {
+            const info = infoMap.get(pkg);
+            const d = dirs.get(pkg) || {};
+            return {
+                pkg,
+                label: (info && info.appLabel) || pkg,
+                uid: info ? info.uid : null,
+                hasData: !!d.data,
+                hasObb: !!d.obb,
+            };
+        }).sort((a, b) => {
+            const ad = a.hasData || a.hasObb ? 0 : 1;
+            const bd = b.hasData || b.hasObb ? 0 : 1;
+            if (ad !== bd) return ad - bd;
+            return String(a.label).localeCompare(String(b.label), 'zh');
+        });
+
+        appHideLoaded = true;
+        renderAppHide();
+    } catch (e) {
+        console.error('loadAppHide failed:', e);
+        if (listEl) listEl.innerHTML = `<div class="app-hide-empty">${getString('app_hide_scan_fail')}</div>`;
+    } finally {
+        appHideLoading = false;
+    }
+}
+
+function renderAppHide() {
+    const box = document.getElementById('app-hide-list');
+    if (!box) return;
+    const q = (document.getElementById('app-hide-search')?.value || '').trim().toLowerCase();
+    const shown = appHideApps.filter(a =>
+        !q || a.pkg.toLowerCase().includes(q) || String(a.label).toLowerCase().includes(q));
+    box.innerHTML = '';
+    if (shown.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'app-hide-empty';
+        empty.textContent = getString('app_hide_empty');
+        box.appendChild(empty);
+        appHideBadge();
+        return;
+    }
+    const frag = document.createDocumentFragment();
+    shown.forEach(app => {
+        const row = document.createElement('label');
+        row.className = 'app-hide-item';
+
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = appHideSelected.has(app.pkg);
+        cb.onchange = () => {
+            if (cb.checked) appHideSelected.add(app.pkg);
+            else appHideSelected.delete(app.pkg);
+            appHideBadge();
+            queueAppHideSave();
+        };
+
+        const txt = document.createElement('div');
+        txt.className = 'app-text';
+        const label = document.createElement('div');
+        label.className = 'app-label';
+        label.textContent = app.label;
+        const pkg = document.createElement('div');
+        pkg.className = 'app-pkg';
+        pkg.textContent = app.pkg + (app.uid === null || app.uid === undefined ? '' : ` · ${app.uid}`);
+        txt.appendChild(label);
+        txt.appendChild(pkg);
+
+        const tags = document.createElement('div');
+        tags.className = 'app-hide-tags';
+        if (app.hasData) {
+            const t = document.createElement('span');
+            t.className = 'app-hide-tag';
+            t.textContent = 'data';
+            tags.appendChild(t);
+        }
+        if (app.hasObb) {
+            const t = document.createElement('span');
+            t.className = 'app-hide-tag';
+            t.textContent = 'obb';
+            tags.appendChild(t);
+        }
+        if (!app.hasData && !app.hasObb) {
+            const t = document.createElement('span');
+            t.className = 'app-hide-tag none';
+            t.textContent = getString('app_hide_no_dir');
+            tags.appendChild(t);
+        }
+        txt.appendChild(tags);
+
+        row.appendChild(cb);
+        row.appendChild(txt);
+        frag.appendChild(row);
+    });
+    box.appendChild(frag);
+    appHideBadge();
+}
+
+let appHideSaveTimer = null;
+let appHideSaveChain = Promise.resolve(true);
+
+async function writeAppHideFile() {
+    try {
+        const pkgs = Array.from(appHideSelected).sort();
+        const body = `#id app_hide.txt` + (pkgs.length ? '\n' + pkgs.join('\n') : '') + '\n';
+        const command = `
+            cat << 'nesusfsmAppHideEOF' > "${APP_HIDE_FILE}.tmp"
+${body}nesusfsmAppHideEOF
+            chmod 644 "${APP_HIDE_FILE}.tmp" && mv -f "${APP_HIDE_FILE}.tmp" "${APP_HIDE_FILE}"`;
+        const result = await exec(command);
+        if (result.errno !== 0) {
+            showPrompt(getString('global_save_fail'), false);
+            console.error('Failed to save app_hide.txt:', result.stderr);
+            return false;
+        }
+        backupAfterWrite(filePaths.app_hide);
+        return true;
+    } catch (e) {
+        console.error('Failed to save app_hide.txt:', e);
+        showPrompt(getString('global_save_fail'), false);
+        return false;
+    }
+}
+
+// Checkbox changes are saved to app_hide.txt automatically, debounced so a
+// quick series of taps produces one atomic write. The Apply button flushes any
+// pending write first and then only applies this file (--apply-app-hide).
+function queueAppHideSave() {
+    clearTimeout(appHideSaveTimer);
+    appHideSaveTimer = setTimeout(() => {
+        appHideSaveTimer = null;
+        appHideSaveChain = appHideSaveChain.then(() => writeAppHideFile());
+    }, 250);
+}
+
+async function flushAppHideSave() {
+    clearTimeout(appHideSaveTimer);
+    appHideSaveTimer = null;
+    appHideSaveChain = appHideSaveChain.then(() => writeAppHideFile());
+    return appHideSaveChain;
+}
+
+async function applyAppHide() {
+    const btn = document.getElementById('app-hide-apply');
+    if (btn) btn.disabled = true;
+    try {
+        const ok = await flushAppHideSave();
+        if (!ok) return;
+        runNesusfsm('--apply-app-hide');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+function setupAppHide() {
+    const search = document.getElementById('app-hide-search');
+    if (search) {
+        search.placeholder = getString('app_hide_search_placeholder');
+        search.addEventListener('input', renderAppHide);
+    }
+    document.getElementById('app-hide-rescan')?.addEventListener('click', async () => {
+        await flushAppHideSave();
+        await loadAppHide(true);
+    });
+    document.getElementById('app-hide-apply')?.addEventListener('click', applyAppHide);
+    appHideBadge();
+}
+
 // Toggles box
 
 const TOGGLE_ROWS = [
@@ -241,11 +478,13 @@ nesusfsmEditorEOF
 
 export function mount() {
     const container = document.getElementById('susfs-boxes');
-    const togglesBox = document.getElementById('toggles-box');
-    CONFIG_BOXES.forEach(box => container.insertBefore(buildBox(box), togglesBox));
+    const appHideBox = document.getElementById('app-hide-box');
+    // config boxes first, then the app-hide card, toggles stay last
+    CONFIG_BOXES.forEach(box => container.insertBefore(buildBox(box), appHideBox));
 
     setupBoxActions();
     setupToggles();
+    setupAppHide();
     refreshNotes();
 }
 
@@ -270,9 +509,11 @@ export function onShow() {
     forceUpdateButton.onclick = () => runNesusfsm('--backup', 'webui:fab');
     refreshBadges();
     loadToggles();
+    loadAppHide();
 }
 
 export function onHide() {
+    if (appHideSaveTimer) flushAppHideSave();
     document.querySelectorAll('.fab-container').forEach(c => c.classList.remove('show', 'inTerminal'));
     document.getElementById('save-btn')?.classList.remove('show');
     document.getElementById('line-wrap-btn')?.classList.remove('show');

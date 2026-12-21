@@ -46,6 +46,20 @@
     <string name="susfs_uname_title">Uname 伪装</string>
     <string name="susfs_uname_desc">对所有进程伪装内核 release 与 version。</string>
     <string name="susfs_cmdline_desc">用准备好的文件内容伪装 /proc/cmdline 或 /proc/bootconfig。</string>
+
+    <!-- Root app directory hiding -->
+    <string name="app_hide_title">Root 应用目录隐藏</string>
+    <string name="app_hide_desc">选择已授予 root 的应用，只隐藏它们当前已存在的外置沙盒目录（Android/data 与 Android/obb）。勾选后自动保存到 app_hide.txt，不会写入 sus_paths_loop.txt；点“应用”只应用本版块选中的应用。</string>
+    <string name="app_hide_warning">只勾选已授予 root 的应用。SUSFS 路径隐藏是全局的，普通应用可能因此无法访问自己的外置目录；有 root 权限的应用仍可通过 root 读写。</string>
+    <string name="app_hide_search_placeholder">搜索应用名或包名</string>
+    <string name="app_hide_rescan">重新扫描应用</string>
+    <string name="app_hide_apply">应用</string>
+    <string name="app_hide_no_dir">无外置目录</string>
+    <string name="app_hide_empty">没有找到应用</string>
+    <string name="app_hide_scanning">正在扫描应用…</string>
+    <string name="app_hide_scan_fail">扫描应用失败</string>
+    <string name="app_hide_reboot_note">取消勾选后，重启才会撤销已写入内核的标记。</string>
+
     <!-- Config box actions -->
     <string name="box_edit">编辑</string>
     <string name="box_apply">应用</string>

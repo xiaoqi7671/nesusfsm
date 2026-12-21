@@ -8,7 +8,7 @@
 #
 #   1  payload      what this zip carries, hashed, checked before anything runs
 #   2  data         script layout + stage lists, always, for every install
-#   3  configs      the 11 config files, first install or on request only
+#   3  configs      the 12 config files, first install or on request only
 #   4  system       ksu_susfs / kernel checks, baseline, permissions
 #   5  handover     hot install or "reboot", symlink, webui css
 #   6  report       what landed, what did not, where the log is
@@ -159,7 +159,7 @@ for _sf in "$MODPATH"/scripts/*.lua; do
 done
 
 # --- 3  configs ------------------------------------------------------------
-# the only question this installer asks: the 11 config files. first install
+# the only question this installer asks: the 12 config files. first install
 # seeds them, an upgrade keeps them unless the user says otherwise
 step "config files"
 CONFIG_DIR="$MODPATH/configs"

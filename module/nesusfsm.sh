@@ -382,6 +382,30 @@ append_to_default() {
 
 apply_sus_paths() { [ -n "$1" ] && { append_to_default "$PERSISTENT_DIR/sus_paths.txt" "$1" || return 1; }; apply_list "$PERSISTENT_DIR/sus_paths.txt" add_sus_path 1; }
 apply_sus_paths_loop() { [ -n "$1" ] && { append_to_default "$PERSISTENT_DIR/sus_paths_loop.txt" "$1" || return 1; }; apply_list "$PERSISTENT_DIR/sus_paths_loop.txt" add_sus_path_loop 0; }
+# app_hide.txt stores package names only; the paths are derived here so the
+# regular path lists stay untouched. only existing dirs are hidden, and both
+# the lower /data/media form and the /sdcard form are needed (the zero-width
+# path filter bypass reaches the lower form when HMA vold app-data is off).
+APP_HIDE_FILE="$PERSISTENT_DIR/app_hide.txt"
+apply_app_hide_paths() {
+	file="$APP_HIDE_FILE"
+	[ -f "$file" ] || return 0
+	list=$(read_list "$file" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | awk 'NF && !seen[$0]++') || return
+	[ -z "$list" ] && return
+	echo "$list" | while IFS= read -r pkg; do
+		case "$pkg" in
+			""|.*|*[!A-Za-z0-9_.]*) echo "[!] skip invalid package name: $pkg"; continue ;;
+		esac
+		for kind in data obb; do
+			lower="/data/media/0/Android/$kind/$pkg"
+			[ -d "$lower" ] || continue
+			for path in "$lower" "/sdcard/Android/$kind/$pkg"; do
+				echo "[>] add_sus_path_loop $path"
+				susfs add_sus_path_loop "$path"
+			done
+		done
+	done
+}
 apply_sus_maps() { [ -n "$1" ] && { append_to_default "$PERSISTENT_DIR/sus_maps.txt" "$1" || return 1; }; apply_list "$PERSISTENT_DIR/sus_maps.txt" add_sus_map 1; }
 
 apply_kstat() {
@@ -599,6 +623,7 @@ stage_late() {
 	run_stage_scripts "$BOOTCOMPLETED_SCRIPTS_FILE" boot
 	apply_sus_paths
 	apply_sus_paths_loop
+	apply_app_hide_paths
 	apply_sus_maps
 	apply_kstat_update
 	apply_toggles late
@@ -1639,6 +1664,7 @@ show_help () {
 	printf "if [file] is given it is appended (deduped) into the default list, then applied:\n"
 	printf " --apply-sus-paths [file] \t\tadd_sus_path from list\n"
 	printf " --apply-sus-paths-loop [file] \t\tadd_sus_path_loop from list\n"
+	printf " --apply-app-hide \t\t\tapply root-app sandbox paths from app_hide.txt\n"
 	printf " --apply-sus-maps [file] \t\tadd_sus_map from list\n"
 	printf " --apply-kstat-add [file] \t\tstage add_sus_kstat from list\n"
 	printf " --apply-kstat-update [file] \t\tcommit update_sus_kstat from list\n"
@@ -1697,6 +1723,7 @@ case "$1" in
 	--self-heal) self_heal_configs; exit ;;
 	--apply-sus-paths) apply_sus_paths "$2"; exit ;;
 	--apply-sus-paths-loop) apply_sus_paths_loop "$2"; exit ;;
+	--apply-app-hide) apply_app_hide_paths; exit ;;
 	--apply-sus-maps) apply_sus_maps "$2"; exit ;;
 	--apply-kstat-add) apply_kstat_add "$2"; exit ;;
 	--apply-kstat-update) apply_kstat_update "$2"; exit ;;

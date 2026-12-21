@@ -14,7 +14,7 @@ Your config directory lives on `/data/adb`, which is exactly where a crash, a fu
 
 ## What is tracked
 
-The 11 config files: `config.txt`, `sus_paths.txt`, `sus_paths_loop.txt`, `sus_maps.txt`, `kstat_paths.txt`, `open_redirect.txt`, `uname.txt`, `cmdline_or_bootconfig.txt`, `scripts_postfs.txt`, `scripts_bootcompleted.txt`, `scripts_cron.txt`. Scripts in `scripts/` are not tracked — they are your code, keep them in git.
+The 12 config files: `config.txt`, `sus_paths.txt`, `sus_paths_loop.txt`, `app_hide.txt`, `sus_maps.txt`, `kstat_paths.txt`, `open_redirect.txt`, `uname.txt`, `cmdline_or_bootconfig.txt`, `scripts_postfs.txt`, `scripts_bootcompleted.txt`, `scripts_cron.txt`. Scripts in `scripts/` are not tracked — they are your code, keep them in git.
 
 ## Retention
 

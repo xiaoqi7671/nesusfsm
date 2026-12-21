@@ -111,3 +111,159 @@
     line-height: 1.5;
     white-space: pre-wrap;
 }
+
+/* Root-app external sandbox hiding (app_hide.txt) */
+#app-hide-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.app-hide-warning {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 0.8em;
+    line-height: 1.45;
+    color: var(--md-sys-color-on-error-container);
+    background: var(--md-sys-color-error-container);
+}
+
+#app-hide-search {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--md-sys-color-outline-variant);
+    background: var(--md-sys-color-surface-container-low);
+    color: var(--md-sys-color-on-surface);
+    font: inherit;
+    outline: none;
+}
+
+#app-hide-search:focus {
+    border-color: var(--md-sys-color-primary);
+}
+
+.app-hide-list {
+    max-height: 320px;
+    overflow: auto;
+    border: 1px solid var(--md-sys-color-outline-variant);
+    border-radius: 10px;
+    background: var(--md-sys-color-surface-container-low);
+}
+
+.app-hide-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--md-sys-color-outline-variant);
+    cursor: pointer;
+}
+
+.app-hide-item:last-child {
+    border-bottom: none;
+}
+
+.app-hide-item .app-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.app-hide-item .app-label {
+    font-size: 0.92em;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.app-hide-item .app-pkg {
+    font-size: 0.75em;
+    opacity: 0.7;
+    word-break: break-all;
+}
+
+.app-hide-item input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    margin: 0;
+    position: relative;
+    border-radius: 8px;
+    border: 2px solid var(--md-sys-color-outline);
+    background: var(--md-sys-color-surface);
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.app-hide-item input[type="checkbox"]:active {
+    transform: scale(0.92);
+}
+
+.app-hide-item input[type="checkbox"]:checked {
+    background: var(--md-sys-color-primary);
+    border-color: var(--md-sys-color-primary);
+}
+
+.app-hide-item input[type="checkbox"]:checked::after {
+    content: "";
+    position: absolute;
+    left: 7px;
+    top: 3px;
+    width: 6px;
+    height: 11px;
+    border: solid var(--md-sys-color-on-primary);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+
+.app-hide-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 3px;
+}
+
+.app-hide-tag {
+    font-size: 0.68em;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+}
+
+.app-hide-tag.none {
+    opacity: 0.55;
+}
+
+.app-hide-empty {
+    padding: 14px 10px;
+    font-size: 0.85em;
+    text-align: center;
+    opacity: 0.7;
+}
+
+.app-hide-note {
+    margin: 0;
+    font-size: 0.75em;
+    line-height: 1.4;
+    opacity: 0.65;
+}
+
+#app-hide-box .box-actions {
+    margin-top: 2px;
+}
+
+#app-hide-rescan {
+    flex-shrink: 0;
+}
+
+#app-hide-save {
+    flex: 1;
+}
