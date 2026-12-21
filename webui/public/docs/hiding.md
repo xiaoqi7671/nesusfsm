@@ -18,6 +18,12 @@ Everything SUSFS can do is a call to `ksu_susfs`. This document says which call 
 - **`/sdcard` caveat:** hiding works at kernel level regardless of who asks. If the owning process is not umounted (umount disabled for that uid in the manager), the flag has no effect. And everything under `/sdcard/Android/media/<pkg>` belongs to the media provider's uid, so hiding one such path can break an unrelated app that reads its own external media. Only do it if you have disabled umount for the relevant uid and accept the blast radius.
 - Without HMA's vold app-data support, `/sdcard` paths are still reachable through the `/data/media/0` alias — add both forms.
 
+## `sus_paths_wait.txt` → `add_sus_path_loop` watcher
+
+- Same kernel call as `sus_paths_loop.txt`, but for paths that may not exist when boot finishes (for example an app's `Android/data/<pkg>` before the app has created it).
+- NeSuSFSM checks these paths in the background: while missing it does nothing and keeps waiting; once created it calls `add_sus_path_loop`; if deleted and recreated it adds it again (dev:inode tracking catches a quick recreate between polls).
+- `app_hide.txt` package sandbox dirs use the same watcher, including both `/data/media/0/Android/...` and `/sdcard/Android/...`.
+
 ## `sus_maps.txt` → `add_sus_map`
 
 - One library path per line, hidden from `/proc/self/{maps,smaps,smaps_rollup,map_files,mem,pagemap}`.

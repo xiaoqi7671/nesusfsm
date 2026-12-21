@@ -58,6 +58,8 @@
     <string name="susfs_sus_paths_desc">Hides read-only/static paths via add_sus_path. Only effective for umounted processes with uid ≥ 10000.</string>
     <string name="susfs_sus_paths_loop_title">Sus Paths (Loop)</string>
     <string name="susfs_sus_paths_loop_desc">Hides frequently modified/recreated paths via add_sus_path_loop, re-flagged on every zygote spawn.</string>
+    <string name="susfs_sus_paths_wait_title">Sus Paths (Wait)</string>
+    <string name="susfs_sus_paths_wait_desc">Paths that may not exist at boot. Waits for each dir/file to appear, hides it with add_sus_path_loop, and hides it again if deleted and recreated.</string>
     <string name="susfs_sus_maps_title">Sus Maps</string>
     <string name="susfs_sus_maps_desc">Hides mmapped library files from /proc/self/maps and related interfaces via add_sus_map.</string>
     <string name="susfs_kstat_paths_title">Sus Kstat</string>
@@ -71,16 +73,17 @@
 
     <!-- Root app directory hiding -->
     <string name="app_hide_title">Root App Directory Hiding</string>
-    <string name="app_hide_desc">Pick apps that already have root. Only their existing external sandbox directories (Android/data and Android/obb) are hidden. Ticking an app saves app_hide.txt automatically, separate from sus_paths_loop.txt; Apply only applies the apps selected in this section.</string>
+    <string name="app_hide_card_desc">Hides external sandbox dirs (Android/data and Android/obb) of selected root apps; missing dirs are waited for and recreated dirs are hidden again.</string>
+    <string name="app_hide_desc">Pick apps that already have root. Their external sandbox directories (Android/data and Android/obb) are hidden via add_sus_path_loop; a directory that does not exist yet is waited for, and a deleted/recreated one is hidden again. Ticking saves app_hide.txt automatically; Apply only applies this section.</string>
     <string name="app_hide_warning">Only select apps granted root. SUSFS path hiding is global, so a normal app may lose access to its own external directory; a root app can still read and write it through root.</string>
     <string name="app_hide_search_placeholder">Search app name or package</string>
     <string name="app_hide_rescan">Rescan apps</string>
     <string name="app_hide_apply">Apply</string>
-    <string name="app_hide_no_dir">no external dir</string>
+    <string name="app_hide_no_dir">dir not created yet</string>
     <string name="app_hide_empty">No apps found</string>
     <string name="app_hide_scanning">Scanning apps…</string>
     <string name="app_hide_scan_fail">Failed to scan apps</string>
-    <string name="app_hide_reboot_note">Unchecking an app removes its entry on the next boot; the current kernel flag cannot be undone without a reboot.</string>
+    <string name="app_hide_reboot_note">Unchecking an app removes its entry on the next boot; the current kernel flag cannot be undone without a reboot. Missing dirs are picked up automatically when created.</string>
 
     <!-- Config box actions -->
     <string name="box_edit">Edit</string>

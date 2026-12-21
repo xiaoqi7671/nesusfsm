@@ -4,6 +4,7 @@
 # the scheduler this module started has to die with it: its crontab points at
 # scripts that are about to be unreachable
 pkill -f "busybox crond -bc /data/adb/nesusfsm/crontabs" 2>/dev/null
+pkill -f "nesusfsm.sh --watch-sus-paths" 2>/dev/null
 
 rm -f /data/adb/ksu/bin/nesusfsm
 rm -f /data/local/tmp/.nesusfsm_key

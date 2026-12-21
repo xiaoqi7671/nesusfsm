@@ -40,6 +40,8 @@
     <string name="susfs_sus_paths_desc">通过 add_sus_path 隐藏只读/静态路径。仅对 uid ≥ 10000 且已卸载（umounted）的进程有效。</string>
     <string name="susfs_sus_paths_loop_title">Sus 路径（Loop）</string>
     <string name="susfs_sus_paths_loop_desc">通过 add_sus_path_loop 隐藏频繁修改/重建的路径，每次 zygote 派生进程时重新标记。</string>
+    <string name="susfs_sus_paths_wait_title">Sus 路径（等待创建）</string>
+    <string name="susfs_sus_paths_wait_desc">可能启动时尚未创建的路径。等待目录/文件出现后用 add_sus_path_loop 隐藏；被删除并重建后会重新隐藏。</string>
     <string name="susfs_sus_maps_desc">通过 add_sus_map 从 /proc/self/maps 等相关接口中隐藏被 mmap 的库文件。</string>
     <string name="susfs_open_redirect_title">路径重定向</string>
     <string name="susfs_open_redirect_desc">按指定的 uid 方案，把被打开的目标路径重定向到自定义路径。</string>
@@ -49,16 +51,17 @@
 
     <!-- Root app directory hiding -->
     <string name="app_hide_title">Root 应用目录隐藏</string>
-    <string name="app_hide_desc">选择已授予 root 的应用，只隐藏它们当前已存在的外置沙盒目录（Android/data 与 Android/obb）。勾选后自动保存到 app_hide.txt，不会写入 sus_paths_loop.txt；点“应用”只应用本版块选中的应用。</string>
+    <string name="app_hide_card_desc">隐藏已选 root 应用的外置沙盒目录（Android/data 与 Android/obb）；目录未创建会等待，删除重建后会重新隐藏。</string>
+    <string name="app_hide_desc">选择已授予 root 的应用，外置沙盒目录（Android/data 与 Android/obb）通过 add_sus_path_loop 隐藏；尚未创建的目录会自动等待，删除并重建后会重新隐藏。勾选后自动保存 app_hide.txt，不会写入 sus_paths_loop.txt；点“应用”只应用本版块选中的应用。</string>
     <string name="app_hide_warning">只勾选已授予 root 的应用。SUSFS 路径隐藏是全局的，普通应用可能因此无法访问自己的外置目录；有 root 权限的应用仍可通过 root 读写。</string>
     <string name="app_hide_search_placeholder">搜索应用名或包名</string>
     <string name="app_hide_rescan">重新扫描应用</string>
     <string name="app_hide_apply">应用</string>
-    <string name="app_hide_no_dir">无外置目录</string>
+    <string name="app_hide_no_dir">目录尚未创建</string>
     <string name="app_hide_empty">没有找到应用</string>
     <string name="app_hide_scanning">正在扫描应用…</string>
     <string name="app_hide_scan_fail">扫描应用失败</string>
-    <string name="app_hide_reboot_note">取消勾选后，重启才会撤销已写入内核的标记。</string>
+    <string name="app_hide_reboot_note">取消勾选后，重启才会撤销已写入内核的标记；未创建的目录会在出现时自动加入隐藏。</string>
 
     <!-- Config box actions -->
     <string name="box_edit">编辑</string>

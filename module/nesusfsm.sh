@@ -382,12 +382,44 @@ append_to_default() {
 
 apply_sus_paths() { [ -n "$1" ] && { append_to_default "$PERSISTENT_DIR/sus_paths.txt" "$1" || return 1; }; apply_list "$PERSISTENT_DIR/sus_paths.txt" add_sus_path 1; }
 apply_sus_paths_loop() { [ -n "$1" ] && { append_to_default "$PERSISTENT_DIR/sus_paths_loop.txt" "$1" || return 1; }; apply_list "$PERSISTENT_DIR/sus_paths_loop.txt" add_sus_path_loop 0; }
+
+# sus_paths_wait.txt is for paths that may not exist yet at boot. Only existing
+# ones are registered immediately; the watcher retries the rest and re-adds a
+# path whenever it is deleted and created again.
+SUS_PATHS_WAIT_FILE="$PERSISTENT_DIR/sus_paths_wait.txt"
+apply_sus_paths_wait() {
+	_import="$1"
+	[ -n "$_import" ] && { append_to_default "$SUS_PATHS_WAIT_FILE" "$_import" || return 1; }
+	[ -f "$SUS_PATHS_WAIT_FILE" ] || return 0
+	_list=$(read_list "$SUS_PATHS_WAIT_FILE" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | awk 'NF && !seen[$0]++') || return 0
+	[ -z "$_list" ] && return 0
+	printf '%s\n' "$_list" | while IFS= read -r _p; do
+		case "$_p" in
+			/*) : ;;
+			*) echo "[!] skip non-absolute path: $_p"; continue ;;
+		esac
+		case "$_p" in
+			*'|'*) echo "[!] skip path containing '|': $_p"; continue ;;
+		esac
+		if [ ! -e "$_p" ] && [ ! -L "$_p" ]; then
+			echo "[*] waiting for path: $_p"
+			continue
+		fi
+		echo "[>] add_sus_path_loop $_p"
+		susfs add_sus_path_loop "$_p"
+	done
+}
+
 # app_hide.txt stores package names only; the paths are derived here so the
-# regular path lists stay untouched. only existing dirs are hidden, and both
-# the lower /data/media form and the /sdcard form are needed (the zero-width
-# path filter bypass reaches the lower form when HMA vold app-data is off).
+# regular path lists stay untouched. existing dirs are hidden right away;
+# missing ones are logged and picked up by the watcher when they appear, and
+# re-added when they are deleted and recreated. both the lower /data/media form
+# and the /sdcard form are needed (the zero-width path filter bypass reaches
+# the lower form when HMA vold app-data is off).
 APP_HIDE_FILE="$PERSISTENT_DIR/app_hide.txt"
 apply_app_hide_paths() {
+	_import="$1"
+	[ -n "$_import" ] && { append_to_default "$APP_HIDE_FILE" "$_import" || return 1; }
 	file="$APP_HIDE_FILE"
 	[ -f "$file" ] || return 0
 	list=$(read_list "$file" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | awk 'NF && !seen[$0]++') || return
@@ -398,12 +430,135 @@ apply_app_hide_paths() {
 		esac
 		for kind in data obb; do
 			lower="/data/media/0/Android/$kind/$pkg"
-			[ -d "$lower" ] || continue
+			if [ ! -d "$lower" ]; then
+				echo "[*] waiting for sandbox dir: $lower"
+				continue
+			fi
 			for path in "$lower" "/sdcard/Android/$kind/$pkg"; do
 				echo "[>] add_sus_path_loop $path"
 				susfs add_sus_path_loop "$path"
 			done
 		done
+	done
+}
+
+# Collect every path the watcher should follow: explicit entries from
+# sus_paths_wait.txt (W) and the lower Android/data|obb dirs derived from
+# app_hide.txt packages (A). "A" rows also get the matching /sdcard path.
+watch_collect_targets() {
+	_out="$1"
+	{
+		if [ -f "$SUS_PATHS_WAIT_FILE" ]; then
+			read_list "$SUS_PATHS_WAIT_FILE" 2>/dev/null |
+				tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' |
+				awk 'NF && $0 !~ /\|/ { print "W " $0 }'
+		fi
+		if [ -f "$APP_HIDE_FILE" ]; then
+			read_list "$APP_HIDE_FILE" 2>/dev/null |
+				tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' |
+				awk 'NF && !seen[$0]++ {
+					if ($0 !~ /^\./ && $0 ~ /^[A-Za-z0-9_.]+$/) {
+						print "A /data/media/0/Android/data/" $0
+						print "A /data/media/0/Android/obb/" $0
+					}
+				}'
+		fi
+	} | awk 'NF && !seen[$0]++' > "$_out"
+}
+
+watch_add_one() {
+	_wp="$1"
+	_wo=$("$SUSFS_BIN" add_sus_path_loop "$_wp" 2>&1)
+	_wr=$?
+	[ "$_wr" -eq 0 ] && return 0
+	case "$_wo" in
+		*already*|*ALREADY*|*exist*|*EXIST*|*duplicate*|*Duplicate*|*重复*|*已存在*) return 0 ;;
+	esac
+	echo "[x] add_sus_path_loop $_wp: $_wo"
+	return 1
+}
+
+watch_register_path() {
+	_wk="$1"; _wp="$2"
+	watch_add_one "$_wp" || return 1
+	if [ "$_wk" = "A" ]; then
+		case "$_wp" in
+			/data/media/0/Android/data/*|/data/media/0/Android/obb/*)
+				_rel=${_wp#/data/media/0/}
+				watch_add_one "/sdcard/$_rel" || return 1
+				;;
+		esac
+	fi
+	return 0
+}
+
+# Background loop for paths that are not there yet. A path is registered only
+# while it exists; the stored dev:inode fingerprint catches a delete+recreate
+# that happened between two polls, not only a path that was missing for a full
+# poll. State lives in memory, so a restart simply re-registers current paths.
+watch_sus_paths() {
+	_wd="/data/local/tmp/nesusfsm_watch"
+	mkdir -p "$_wd" 2>/dev/null || return 1
+	_pidf="$_wd/pid"
+	_old=$(cat "$_pidf" 2>/dev/null)
+	if [ -n "$_old" ] && [ "$_old" != "$$" ] && kill -0 "$_old" 2>/dev/null; then
+		case "$(tr '\0' ' ' < "/proc/$_old/cmdline" 2>/dev/null)" in
+			*watch-sus-paths*)
+				echo "[=] path watcher already running (pid $_old)"
+				return 0
+				;;
+		esac
+	fi
+	echo "$$" > "$_pidf"
+	trap 'rm -f "$_pidf"' 0
+	trap 'rm -f "$_pidf"; exit 0' TERM INT
+	_hidden=""
+	_failed_shown=""
+	_unavail=0
+	_targets="$_wd/targets.$$"
+	echo "[*] path watcher started (every 3s): sus_paths_wait.txt + app_hide dirs"
+	while true; do
+		if [ ! -x "$SUSFS_BIN" ]; then
+			if [ "$_unavail" = 0 ]; then
+				echo "[!] ksu_susfs unavailable; path watcher waiting"
+				_unavail=1
+			fi
+			sleep 5
+			continue
+		fi
+		_unavail=0
+		watch_collect_targets "$_targets"
+		_new_hidden=""
+		while IFS=' ' read -r _kind _p; do
+			[ -n "$_p" ] || continue
+			if [ ! -e "$_p" ] && [ ! -L "$_p" ]; then
+				case "$_hidden" in
+					*"|$_p|"*) echo "[*] path gone, waiting for recreate: $_p" ;;
+				esac
+				continue
+			fi
+			_fp=$(stat -c '%d:%i' "$_p" 2>/dev/null)
+			[ -n "$_fp" ] || _fp=unknown
+			case "$_hidden" in
+				*"|$_p|$_fp|"*)
+					_new_hidden="$_new_hidden|$_p|$_fp|"
+					continue
+					;;
+			esac
+			_why="new"
+			case "$_hidden" in *"|$_p|"*) _why="recreated" ;; esac
+			if watch_register_path "$_kind" "$_p"; then
+				echo "[+] ${_why} path hidden: $_p"
+				_new_hidden="$_new_hidden|$_p|$_fp|"
+			else
+				case "$_failed_shown" in
+					*"|$_p|"*) : ;;
+					*) echo "[!] could not hide yet: $_p"; _failed_shown="$_failed_shown|$_p|" ;;
+				esac
+			fi
+		done < "$_targets"
+		_hidden="$_new_hidden"
+		sleep 3
 	done
 }
 apply_sus_maps() { [ -n "$1" ] && { append_to_default "$PERSISTENT_DIR/sus_maps.txt" "$1" || return 1; }; apply_list "$PERSISTENT_DIR/sus_maps.txt" add_sus_map 1; }
@@ -623,6 +778,7 @@ stage_late() {
 	run_stage_scripts "$BOOTCOMPLETED_SCRIPTS_FILE" boot
 	apply_sus_paths
 	apply_sus_paths_loop
+	apply_sus_paths_wait
 	apply_app_hide_paths
 	apply_sus_maps
 	apply_kstat_update
@@ -1400,6 +1556,25 @@ show_meta() {
 # the notes in meta/ belong to the package: their wording changes when the
 # module does. a note that still matches the copy shipped last time was never
 # touched, so it is replaced; one that differs is the user's and stays.
+# a new release can add a config file. Existing installs keep their files, but
+# a missing one is seeded from the package template so the CLI and WebUI never
+# have to guess whether an empty file is "new" or user-cleared.
+seed_missing_configs() {
+	_src="${NESUSFSM_SRC_DIR:-$MODDIR}/configs"
+	[ -d "$_src" ] || return 0
+	_n=0
+	for _f in "$_src"/*.txt; do
+		[ -f "$_f" ] || continue
+		_b=$(basename "$_f")
+		[ -f "$PERSISTENT_DIR/$_b" ] && continue
+		cp -f "$_f" "$PERSISTENT_DIR/$_b" 2>/dev/null &&
+			chmod 644 "$PERSISTENT_DIR/$_b" 2>/dev/null &&
+			{ echo "[+] seeded config: $_b"; _n=$((_n + 1)); }
+	done
+	[ "$_n" -gt 0 ] && autobackup "seed-configs"
+	return 0
+}
+
 refresh_meta_notes() {
 	_ship="${NESUSFSM_SRC_DIR:-$MODDIR}/meta"
 	_live="$PERSISTENT_DIR/meta"
@@ -1664,7 +1839,9 @@ show_help () {
 	printf "if [file] is given it is appended (deduped) into the default list, then applied:\n"
 	printf " --apply-sus-paths [file] \t\tadd_sus_path from list\n"
 	printf " --apply-sus-paths-loop [file] \t\tadd_sus_path_loop from list\n"
-	printf " --apply-app-hide \t\t\tapply root-app sandbox paths from app_hide.txt\n"
+	printf " --apply-sus-paths-wait [file] \t\tapply existing paths from sus_paths_wait.txt (watcher handles missing/recreated)\n"
+	printf " --apply-app-hide [file] \t\tapply root-app sandbox paths from app_hide.txt\n"
+	printf " --watch-sus-paths \t\t\tbackground watcher for missing/recreated paths\n"
 	printf " --apply-sus-maps [file] \t\tadd_sus_map from list\n"
 	printf " --apply-kstat-add [file] \t\tstage add_sus_kstat from list\n"
 	printf " --apply-kstat-update [file] \t\tcommit update_sus_kstat from list\n"
@@ -1723,7 +1900,9 @@ case "$1" in
 	--self-heal) self_heal_configs; exit ;;
 	--apply-sus-paths) apply_sus_paths "$2"; exit ;;
 	--apply-sus-paths-loop) apply_sus_paths_loop "$2"; exit ;;
-	--apply-app-hide) apply_app_hide_paths; exit ;;
+	--apply-sus-paths-wait) apply_sus_paths_wait "$2"; exit ;;
+	--apply-app-hide) apply_app_hide_paths "$2"; exit ;;
+	--watch-sus-paths) watch_sus_paths; exit ;;
 	--apply-sus-maps) apply_sus_maps "$2"; exit ;;
 	--apply-kstat-add) apply_kstat_add "$2"; exit ;;
 	--apply-kstat-update) apply_kstat_update "$2"; exit ;;
@@ -1735,7 +1914,7 @@ case "$1" in
 	--run-postfs-scripts) run_stage_scripts "$POSTFS_SCRIPTS_FILE"; exit ;;
 	--run-bootcompleted-scripts) run_stage_scripts "$BOOTCOMPLETED_SCRIPTS_FILE"; exit ;;
 	--sync-cron-scripts) sync_cron_scripts; exit ;;
-	--migrate) purge_legacy_scripts; migrate_scripts; refresh_meta_notes; exit ;;
+	--migrate) seed_missing_configs; purge_legacy_scripts; migrate_scripts; refresh_meta_notes; exit ;;
 	--purge-legacy) shift; purge_legacy_scripts "${1:-}"; exit ;;
 	--sync-module) sync_module_scripts; exit ;;
 	--seed-runtime)

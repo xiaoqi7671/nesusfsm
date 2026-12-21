@@ -24,6 +24,11 @@ find_loop() {
 		awk -v pat="$MODDIR/service.sh" 'index($0, pat) && $1 ~ /^[0-9]+$/ { print $1 }'
 }
 
+find_watcher() {
+	ps -A -o pid,args 2>/dev/null |
+		awk 'index($0, "nesusfsm.sh --watch-sus-paths") && $1 ~ /^[0-9]+$/ { print $1 }'
+}
+
 echo "[*] hot install: module files replaced, configs untouched"
 
 old_pids=$(find_loop)
@@ -38,6 +43,21 @@ if [ -n "$old_pids" ]; then
 		i=$((i + 1))
 	done
 	[ -n "$left" ] && kill -9 $left 2>/dev/null && echo "[!] old loop had to be killed"
+fi
+
+# the path watcher is a separate background process: stop the old one so the
+# new service.sh starts it again with the new code and no duplicates remain
+old_watchers=$(find_watcher)
+if [ -n "$old_watchers" ]; then
+	kill $old_watchers 2>/dev/null
+	i=0
+	while [ "$i" -lt 20 ]; do
+		left=$(find_watcher)
+		[ -z "$left" ] && break
+		sleep 0.2
+		i=$((i + 1))
+	done
+	[ -n "$left" ] && kill -9 $left 2>/dev/null
 fi
 
 # a TERM can land mid-snapshot: remove the half-written staging dir, and the

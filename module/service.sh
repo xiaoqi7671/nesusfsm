@@ -16,6 +16,11 @@ done
 # if boot-completed never fired, unblock the status updater here
 [ "$(boot_stage)" = "early" ] && set_boot_stage late
 
+# watch sus_paths_wait.txt + root-app sandbox dirs: paths that do not exist yet
+# are retried, and a path that is deleted and recreated is hidden again. starts
+# before the settle delay so dirs created right after boot are not missed.
+( sh "$MODDIR/nesusfsm.sh" --watch-sus-paths >/dev/null 2>&1 ) &
+
 # the shell-layout sweep is not a disk-hungry job and it decides what the rest
 # of the boot sees, so it runs before the settle delay instead of two minutes in
 sh "$MODDIR/nesusfsm.sh" --sync-module  >/dev/null 2>&1

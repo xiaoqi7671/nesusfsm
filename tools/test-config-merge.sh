@@ -45,7 +45,7 @@ out=$(merge_kv "$T/tpl" "$T/live")
 case "$out" in *'release=6.1.0 custom build'*) pass 'value with spaces kept';; *) fail 'value with spaces kept';; esac
 
 # 6. every shipped config that is a list must be detected as one
-for f in sus_paths sus_paths_loop sus_maps kstat_paths open_redirect cmdline_or_bootconfig; do
+for f in sus_paths sus_paths_loop sus_paths_wait sus_maps kstat_paths open_redirect cmdline_or_bootconfig; do
 	src="$(dirname "$0")/../module/configs/$f.txt"
 	[ -f "$src" ] || continue
 	if is_kv_file "$src"; then :; else pass "template $f.txt is a list file (never merged)"; fi

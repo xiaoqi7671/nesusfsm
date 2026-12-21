@@ -58,7 +58,8 @@
 | `config.txt` | `KEY=VALUE` 开关：挂载隐藏、日志、AVC 伪装、备份与状态调优 | 早期 + 后期 |
 | `sus_paths.txt` | 用 `add_sus_path` 隐藏的路径（静态路径） | 后期 |
 | `sus_paths_loop.txt` | 每次应用进程启动时用 `add_sus_path_loop` 重新标记的路径（会被重建的路径） | 后期 |
-| `app_hide.txt` | WebUI「Root 应用目录隐藏」里勾选的包名；只对已存在的 `Android/data` 与 `Android/obb` 沙盒目录调用 `add_sus_path_loop` 隐藏 | 后期 |
+| `sus_paths_wait.txt` | 可能启动时尚未创建的路径；后台监听在目录/文件出现后注册，删除重建后重新注册 | 后期 |
+| `app_hide.txt` | WebUI「Root 应用目录隐藏」里勾选的包名；其 `Android/data` 与 `Android/obb` 沙盒目录通过 `add_sus_path_loop` 隐藏，尚未创建的目录等待创建，删除重建后重新隐藏 | 后期 |
 | `sus_maps.txt` | 用 `add_sus_map` 从 `/proc/<pid>/maps` 隐藏的库路径 | 后期 |
 | `kstat_paths.txt` | 伪装 `stat` 的路径：早期 `add_sus_kstat` 暂存，后期 `update_sus_kstat` 提交 | 早期 + 后期 |
 | `uname.txt` | 对全部进程伪装 `release=` / `version=`（`default` 表示保留真值） | 早期 |
@@ -98,7 +99,7 @@ su -c 'nesusfsm --self-heal'       # 补回缺失或被截断的配置
 
 ## 常见操作
 
-**隐藏一个会被重建的路径**（TWRP 目录、某个工具目录）：写进 `sus_paths_loop.txt`，不要写 `sus_paths.txt`——`add_sus_path` 是一次性标记，路径被删掉再建就失效了。
+**隐藏一个会被重建的路径**（TWRP 目录、某个工具目录）：写进 `sus_paths_loop.txt`，不要写 `sus_paths.txt`——`add_sus_path` 是一次性标记，路径被删掉再建就失效了。如果启动完成时该路径可能还没创建，写进 `sus_paths_wait.txt`：后台监听会等待创建，并在删除重建后重新隐藏。
 
 **伪装内核版本**：编辑 `uname.txt`，然后 `su -c 'nesusfsm --reload'`。只用 `release=`/`version=` 两个字段；真值在官方系统上跑 `uname -r` / `uname -v` 拿。
 

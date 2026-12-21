@@ -145,6 +145,24 @@
         <div id="edit-input"></div>
     </div>
 
+    <!-- Root app directory hiding selection page (opened from its small card) -->
+    <div class="constant-height blur-box slide-menu" id="app-hide-panel">
+        <div class="app-hide-panel-inner">
+            <p class="box-description" data-i18n="app_hide_desc"></p>
+            <p class="app-hide-warning" data-i18n="app_hide_warning"></p>
+            <div class="app-hide-toolbar">
+                <input id="app-hide-search" type="search" autocomplete="off">
+                <md-text-button id="app-hide-rescan" data-i18n="app_hide_rescan"></md-text-button>
+            </div>
+            <div class="app-hide-list" id="app-hide-list"></div>
+            <div class="app-hide-panel-footer">
+                <md-filled-button class="box-apply-btn" id="app-hide-apply" data-i18n="app_hide_apply"></md-filled-button>
+            </div>
+            <p class="app-hide-note" data-i18n="app_hide_reboot_note"></p>
+        </div>
+        <div class="slide-menu-bottom-padding"></div>
+    </div>
+
     <div class="constant-height blur-box slide-menu" id="action-terminal">
         <div class="terminal" id="action-terminal-content"></div>
         <div class="slide-menu-bottom-padding"></div>

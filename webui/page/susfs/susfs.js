@@ -23,6 +23,12 @@ const CONFIG_BOXES = [
         applyLabel: 'box_apply',
     },
     {
+        key: 'sus_paths_wait',
+        title: 'susfs_sus_paths_wait_title',
+        description: 'susfs_sus_paths_wait_desc',
+        applyLabel: 'box_apply',
+    },
+    {
         key: 'sus_maps',
         title: 'susfs_sus_maps_title',
         description: 'susfs_sus_maps_desc',
@@ -50,6 +56,12 @@ const CONFIG_BOXES = [
         key: 'cmdline_bootconfig',
         title: 'susfs_cmdline_title',
         description: 'susfs_cmdline_desc',
+        applyLabel: 'box_apply',
+    },
+    {
+        key: 'app_hide',
+        title: 'app_hide_title',
+        description: 'app_hide_card_desc',
         applyLabel: 'box_apply',
     },
 ];
@@ -137,8 +149,18 @@ async function refreshNotes() {
  */
 function setupBoxActions() {
     CONFIG_BOXES.forEach(box => {
-        document.getElementById(`edit-${box.key}`).onclick = () => openConfigEditor(box.key);
-        document.getElementById(`apply-${box.key}`).onclick = () => runNesusfsm(applyFlags[box.key]);
+        document.getElementById(`edit-${box.key}`).onclick = () => {
+            if (box.key === 'app_hide') openAppHidePage();
+            else openConfigEditor(box.key);
+        };
+        document.getElementById(`apply-${box.key}`).onclick = async () => {
+            if (box.key === 'app_hide') {
+                const ok = await flushAppHideSave();
+                if (!ok) return;
+                appHideLoaded = false;
+            }
+            runNesusfsm(applyFlags[box.key]);
+        };
         document.getElementById(`custom-${box.key}`).onclick = () => applyCustomFile(box.key);
     });
 }
@@ -150,9 +172,18 @@ function setupBoxActions() {
  * @returns {Promise<void>}
  */
 async function applyCustomFile(key) {
+    if (key === 'app_hide') {
+        const ok = await flushAppHideSave();
+        if (!ok) return;
+        appHideLoaded = false;
+    }
     const path = await FileSelector.getFilePath('txt');
     if (!path) return;
-    runNesusfsm(applyFlags[key], path);
+    const finished = await runNesusfsm(applyFlags[key], path);
+    if (finished && key === 'app_hide') {
+        appHideLoaded = false;
+        await refreshBadges();
+    }
 }
 
 
@@ -166,8 +197,18 @@ let appHideLoaded = false;
 let appHideLoading = false;
 
 function appHideBadge() {
-    const badge = document.getElementById('app-hide-badge');
+    const badge = document.getElementById('badge-app_hide');
     if (badge) badge.textContent = getString('box_entry_count', appHideSelected.size);
+}
+
+async function openAppHidePage() {
+    const panel = document.getElementById('app-hide-panel');
+    if (!panel) return;
+    await flushAppHideSave();
+    const backButton = document.querySelector('.back-button');
+    if (backButton) backButton.onclick = () => panel.close();
+    panel.open();
+    loadAppHide(true);
 }
 
 async function loadAppHide(force = false) {
@@ -184,6 +225,7 @@ async function loadAppHide(force = false) {
             selected.add(s);
         });
         appHideSelected = selected;
+        appHideDirty = false;
 
         const dirRes = await exec('for d in /data/media/0/Android/data/* /data/media/0/Android/obb/*; do [ -d "$d" ] || continue; echo "$d"; done 2>/dev/null');
         const dirs = new Map();
@@ -324,6 +366,7 @@ function renderAppHide() {
 
 let appHideSaveTimer = null;
 let appHideSaveChain = Promise.resolve(true);
+let appHideDirty = false;
 
 async function writeAppHideFile() {
     try {
@@ -352,17 +395,31 @@ ${body}nesusfsmAppHideEOF
 // quick series of taps produces one atomic write. The Apply button flushes any
 // pending write first and then only applies this file (--apply-app-hide).
 function queueAppHideSave() {
+    appHideDirty = true;
     clearTimeout(appHideSaveTimer);
     appHideSaveTimer = setTimeout(() => {
         appHideSaveTimer = null;
-        appHideSaveChain = appHideSaveChain.then(() => writeAppHideFile());
+        appHideSaveChain = appHideSaveChain.then(async () => {
+            if (!appHideDirty) return true;
+            appHideDirty = false;
+            const ok = await writeAppHideFile();
+            if (!ok) appHideDirty = true;
+            return ok;
+        });
     }, 250);
 }
 
 async function flushAppHideSave() {
+    if (!appHideDirty && !appHideSaveTimer) return appHideSaveChain;
     clearTimeout(appHideSaveTimer);
     appHideSaveTimer = null;
-    appHideSaveChain = appHideSaveChain.then(() => writeAppHideFile());
+    appHideSaveChain = appHideSaveChain.then(async () => {
+        if (!appHideDirty) return true;
+        appHideDirty = false;
+        const ok = await writeAppHideFile();
+        if (!ok) appHideDirty = true;
+        return ok;
+    });
     return appHideSaveChain;
 }
 
@@ -372,7 +429,10 @@ async function applyAppHide() {
     try {
         const ok = await flushAppHideSave();
         if (!ok) return;
-        runNesusfsm('--apply-app-hide');
+        const panel = document.getElementById('app-hide-panel');
+        if (panel?.classList.contains('open')) panel.close();
+        await runNesusfsm('--apply-app-hide');
+        appHideBadge();
     } finally {
         if (btn) btn.disabled = false;
     }
@@ -478,9 +538,9 @@ nesusfsmEditorEOF
 
 export function mount() {
     const container = document.getElementById('susfs-boxes');
-    const appHideBox = document.getElementById('app-hide-box');
-    // config boxes first, then the app-hide card, toggles stay last
-    CONFIG_BOXES.forEach(box => container.insertBefore(buildBox(box), appHideBox));
+    const togglesBox = document.getElementById('toggles-box');
+    // every config file (including root-app hiding) is one small card; toggles stay last
+    CONFIG_BOXES.forEach(box => container.insertBefore(buildBox(box), togglesBox));
 
     setupBoxActions();
     setupToggles();
@@ -509,11 +569,12 @@ export function onShow() {
     forceUpdateButton.onclick = () => runNesusfsm('--backup', 'webui:fab');
     refreshBadges();
     loadToggles();
-    loadAppHide();
 }
 
 export function onHide() {
     if (appHideSaveTimer) flushAppHideSave();
+    const panel = document.getElementById('app-hide-panel');
+    if (panel?.classList.contains('open')) panel.close();
     document.querySelectorAll('.fab-container').forEach(c => c.classList.remove('show', 'inTerminal'));
     document.getElementById('save-btn')?.classList.remove('show');
     document.getElementById('line-wrap-btn')?.classList.remove('show');

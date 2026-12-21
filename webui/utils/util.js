@@ -10,6 +10,7 @@ export function setDeveloperOption(value) { developerOption = value; }
 export const filePaths = {
     sus_paths: 'sus_paths.txt',
     sus_paths_loop: 'sus_paths_loop.txt',
+    sus_paths_wait: 'sus_paths_wait.txt',
     app_hide: 'app_hide.txt',
     sus_maps: 'sus_maps.txt',
     kstat_paths: 'kstat_paths.txt',
@@ -23,6 +24,7 @@ export const filePaths = {
 export const applyFlags = {
     sus_paths: '--apply-sus-paths',
     sus_paths_loop: '--apply-sus-paths-loop',
+    sus_paths_wait: '--apply-sus-paths-wait',
     app_hide: '--apply-app-hide',
     sus_maps: '--apply-sus-maps',
     kstat_paths: '--apply-kstat-add',
@@ -152,6 +154,9 @@ export function runNesusfsm(...args) {
     rebootTerminalBtn.onclick = () => document.getElementById('reboot-dialog')?.show();
     backButton.onclick = () => closeTerminal();
 
+    let done;
+    const finished = new Promise(resolve => { done = resolve; });
+
     if (!actionRunning) {
         actionRunning = true;
         terminalContent.innerHTML = '';
@@ -166,7 +171,10 @@ export function runNesusfsm(...args) {
                 FabContainer?.classList.add('show');
             }
             actionRunning = false;
+            done(true);
         });
+    } else {
+        done(false);
     }
 
     const appendOutput = (output) => {
@@ -192,6 +200,7 @@ export function runNesusfsm(...args) {
         closeBtn.classList.remove('show');
         backButton.onclick = () => closeTerminal();
     }, 50);
+    return finished;
 }
 
 /**
@@ -410,6 +419,10 @@ export const PAGE_CONFIG = {
             'edit-content': {
                 buttons: ['#line-wrap-btn', '#save-btn'],
                 title: ''
+            },
+            'app-hide-panel': {
+                buttons: [],
+                title: 'app_hide_title'
             }
         },
         title: 'footer_susfs'

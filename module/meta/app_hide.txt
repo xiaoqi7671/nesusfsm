@@ -7,12 +7,15 @@ sus_paths.txt / sus_paths_loop.txt on purpose: the WebUI generates the actual
 hide paths from these package names at apply time, so a user editing the
 regular path lists will not accidentally delete them.
 
-for every listed package this module checks whether these directories exist:
+for every listed package this module checks these directories:
   /data/media/0/Android/data/<pkg>
   /data/media/0/Android/obb/<pkg>
-only existing directories are hidden, using add_sus_path_loop, and both the
-/data/media/0 form and the /sdcard form are added (without HMA vold app-data
-support the /sdcard form stays reachable through /data/media/0 and vice versa).
+existing directories are hidden right away with add_sus_path_loop, and both
+the /data/media/0 form and the /sdcard form are added (without HMA vold
+app-data support the /sdcard form stays reachable through /data/media/0 and
+vice versa). directories that do not exist yet are not dropped: the background
+path watcher waits for them to appear, hides them once created, and re-adds
+them if they are deleted and recreated.
 
 ONLY select apps that have root: SUSFS path hiding is global and also hides
 the path from the app's own non-root processes, while a root process can still
@@ -24,4 +27,6 @@ users (for example 10 or 999) are not enumerated by this version; a selected
 package with no primary-user sandbox directories is skipped silently.
 
 unchecking a package removes it from app_hide.txt on save, but add_sus_path_loop
-entries already registered in the kernel are cleared on the next boot.
+entries already registered in the kernel are cleared on the next boot. the
+external import button merges package names from a picked .txt file into this
+list and applies it; it does not overwrite existing entries.

@@ -1,0 +1,18 @@
+# sus_paths_wait.txt
+
+one absolute path per line, for directories or files that may not exist yet
+when the module applies its config
+
+nesusfsm checks these paths in the background:
+  - while a path does not exist, it is left alone and checked again
+  - once it appears, add_sus_path_loop is called for it
+  - if it disappears and is created again, it is added again
+
+this is backed by SUSFS sus_path_loop just like sus_paths_loop.txt, but it
+exists for paths that are created after boot (app sandbox directories, tool
+folders, downloads, etc). paths in sus_paths_loop.txt are still applied at
+boot normally; use this file when the path may be absent at that moment.
+
+the watcher also tracks the external Android/data and Android/obb directories
+for packages selected in the Root App Directory Hiding card (app_hide.txt),
+using the same wait/re-hide logic.

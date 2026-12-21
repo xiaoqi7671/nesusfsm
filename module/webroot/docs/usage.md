@@ -60,7 +60,8 @@ All of them live in `/data/adb/nesusfsm` and are plain text, one entry per line,
 | `config.txt` | `KEY=VALUE` toggles: mount hiding, logging, AVC spoofing, backup and status tuning | early + late |
 | `sus_paths.txt` | Paths hidden with `add_sus_path` (static paths) | late |
 | `sus_paths_loop.txt` | Paths re-flagged with `add_sus_path_loop` on every app spawn (paths that get recreated) | late |
-| `app_hide.txt` | Package names selected in the WebUI Root App Directory Hiding card; their existing `Android/data` and `Android/obb` sandbox dirs are hidden via `add_sus_path_loop` | late |
+| `sus_paths_wait.txt` | Paths that may not exist at boot; the watcher registers them when created and re-registers them after delete+recreate | late |
+| `app_hide.txt` | Package names selected in the WebUI Root App Directory Hiding card; their `Android/data` and `Android/obb` sandbox dirs are hidden via `add_sus_path_loop`, waiting for dirs that are not created yet and re-hiding recreated ones | late |
 | `sus_maps.txt` | Library paths hidden from `/proc/<pid>/maps` via `add_sus_map` | late |
 | `kstat_paths.txt` | Paths whose `stat` is spoofed: staged `add_sus_kstat` early, committed `update_sus_kstat` late | early + late |
 | `uname.txt` | `release=` / `version=` spoofed for all processes (`default` keeps the real value) | early |
@@ -100,7 +101,7 @@ Every editor writes atomically (`file.tmp` then `mv`) and takes a snapshot after
 
 ## Typical tasks
 
-**Hide a path that gets recreated** (TWRP folder, a tool dir): put it in `sus_paths_loop.txt`, not `sus_paths.txt` — `add_sus_path` is a one-time flag and is lost when the path is deleted and created again.
+**Hide a path that gets recreated** (TWRP folder, a tool dir): put it in `sus_paths_loop.txt`, not `sus_paths.txt` — `add_sus_path` is a one-time flag and is lost when the path is deleted and created again. If the path may not exist yet when boot finishes, put it in `sus_paths_wait.txt`: the watcher waits for creation and re-hides it after delete+recreate.
 
 **Spoof the kernel release**: edit `uname.txt`, then `su -c 'nesusfsm --reload'`. `release=`/`version=` only; run `uname -r`/`uname -v` on your stock ROM for real values.
 

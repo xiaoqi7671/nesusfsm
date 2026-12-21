@@ -9,9 +9,11 @@ import { getString } from '../../utils/language.js';
 const SUMMARY_FILES = [
     { key: 'sus_paths', label: 'susfs_sus_paths_title' },
     { key: 'sus_paths_loop', label: 'susfs_sus_paths_loop_title' },
+    { key: 'sus_paths_wait', label: 'susfs_sus_paths_wait_title' },
     { key: 'sus_maps', label: 'susfs_sus_maps_title' },
     { key: 'kstat_paths', label: 'susfs_kstat_paths_title' },
     { key: 'open_redirect', label: 'susfs_open_redirect_title' },
+    { key: 'app_hide', label: 'app_hide_title' },
 ];
 const SCRIPTS_POSTFS = 'scripts_postfs.txt';
 const SCRIPTS_BOOTCOMPLETED = 'scripts_bootcompleted.txt';

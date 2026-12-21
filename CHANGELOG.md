@@ -1,5 +1,41 @@
 # Changelog
 
+## [v2.7.0]
+
+### Added
+
+- **Sus Paths (Wait)** card backed by `sus_paths_wait.txt` for directories or
+  files that may not exist yet when boot finishes. A background watcher checks
+  them every 3 seconds, leaves missing paths alone, calls `add_sus_path_loop`
+  once a path appears, and re-adds it if the path is deleted and recreated.
+- The watcher tracks `dev:inode` fingerprints, so a quick delete+recreate
+  between two polls is still detected and hidden again.
+- Root app directory hiding now uses the same watcher for `Android/data` and
+  `Android/obb` sandbox dirs derived from `app_hide.txt` (both `/data/media/0`
+  and `/sdcard` forms). Missing dirs are no longer skipped forever.
+- `--apply-sus-paths-wait [file]` and `--watch-sus-paths` CLI commands.
+- New config files are seeded automatically during migration on upgrade.
+
+### Changed
+
+- **Root app directory hiding** is now a compact card matching every other
+  config box: badge, notes, Edit, Custom File, and Apply. Clicking Edit opens
+  the app selection page instead of expanding the full list inline.
+- The Root app directory hiding card now has an external `.txt` import button;
+  imported package names are merged into `app_hide.txt` and applied.
+- Added Root App Directory Hiding (`app_hide.txt`) to the home page config
+  summary tiles.
+- The watcher is started by `service.sh`, stopped by `hotinstall.sh` before a
+  hot update, and matched by `uninstall.sh`.
+
+### Notes
+
+- The watcher starts before the boot settle delay so sandbox dirs created right
+  after boot are picked up.
+- Unchecking an app still clears its kernel entry on the next boot; the watcher
+  only manages adding/re-adding paths for the current selection.
+
+
 ## [v2.6.0]
 
 ### Added

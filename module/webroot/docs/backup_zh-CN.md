@@ -14,7 +14,7 @@
 
 ## 备份哪些文件
 
-12 个配置文件：`config.txt`、`sus_paths.txt`、`sus_paths_loop.txt`、`app_hide.txt`、`sus_maps.txt`、`kstat_paths.txt`、`open_redirect.txt`、`uname.txt`、`cmdline_or_bootconfig.txt`、`scripts_postfs.txt`、`scripts_bootcompleted.txt`、`scripts_cron.txt`。`scripts/` 里的脚本不在备份范围——那是你的代码，请用 git 管。
+13 个配置文件：`config.txt`、`sus_paths.txt`、`sus_paths_loop.txt`、`sus_paths_wait.txt`、`app_hide.txt`、`sus_maps.txt`、`kstat_paths.txt`、`open_redirect.txt`、`uname.txt`、`cmdline_or_bootconfig.txt`、`scripts_postfs.txt`、`scripts_bootcompleted.txt`、`scripts_cron.txt`。`scripts/` 里的脚本不在备份范围——那是你的代码，请用 git 管。
 
 ## 保留策略
 

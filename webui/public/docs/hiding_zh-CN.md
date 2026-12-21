@@ -18,6 +18,12 @@ SUSFS 能做的每件事，本质都是一次 `ksu_susfs` 调用。这篇文档�
 - **`/sdcard` 的坑：** 隐藏发生在内核层，不管是谁在问。如果属主进程没有被 umount（管理器里关了该 uid 的 umount），标记就不起作用。另外 `/sdcard/Android/media/<pkg>` 整棵树都属于媒体提供者的 uid，藏掉其中一个路径可能让另一个无关应用读不到自己的外部媒体。只有当你确实关掉了相关 uid 的 umount、并接受这个波及范围时才这么做。
 - 没开 HMA 的 vold 应用数据支持时，`/sdcard` 路径还能通过 `/data/media/0` 这个别名访问到，两种写法都要加。
 
+## `sus_paths_wait.txt` → `add_sus_path_loop` 后台监听
+
+- 底层仍是 `add_sus_path_loop`，但用于启动完成时可能还没创建的路径（例如应用尚未创建自己的 `Android/data/<pkg>`）。
+- NeSuSFSM 在后台检测：不存在时先不管并继续等；创建后调用 `add_sus_path_loop`；删除并重建后会重新添加（用 dev:inode 指纹捕获两次轮询之间的快速重建）。
+- `app_hide.txt` 里勾选应用的沙盒目录也走同一套监听，同时覆盖 `/data/media/0/Android/...` 与 `/sdcard/Android/...`。
+
 ## `sus_maps.txt` → `add_sus_map`
 
 - 一行一个库路径，从 `/proc/self/{maps,smaps,smaps_rollup,map_files,mem,pagemap}` 里隐藏。
