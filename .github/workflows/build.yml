@@ -1,0 +1,110 @@
+name: Build NeSuSFSM
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.7.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install packaging tools
+        run: |
+          set -eux
+          command -v zip >/dev/null || (sudo apt-get update && sudo apt-get install -y zip)
+          command -v unzip >/dev/null || (sudo apt-get update && sudo apt-get install -y unzip)
+
+      - name: Run checks and build module
+        run: |
+          set -eux
+          ./local-build.sh --force
+
+      - name: Verify release zip contents
+        id: package
+        run: |
+          set -eux
+          version="$(sed -n 's/^version=//p' module/module.prop | head -n 1 | tr -d '\r')"
+          test -n "$version"
+          zip_file="build/nesusfsm_${version}.zip"
+          test -f "$zip_file"
+
+          entries="$(unzip -Z1 "$zip_file")"
+          for need in module.prop customize.sh service.sh webroot/index.html \
+                      scripts.manifest payload.md5 LICENSE NOTICE; do
+            echo "$entries" | grep -Fxq "$need"
+          done
+          if echo "$entries" | grep -Eq '(^|/)node_modules/|\.build-cache|(^|/)build/'; then
+            echo "unexpected build-only path in module zip"
+            exit 1
+          fi
+
+          rm -rf verify-zip
+          mkdir verify-zip
+          unzip -q "$zip_file" -d verify-zip
+          (cd verify-zip && md5sum -c payload.md5 >/dev/null)
+          find verify-zip -name '*.sh' -print0 | xargs -0 -n1 sh -n
+
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          ls -lh "$zip_file"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NeSuSFSM-${{ steps.package.outputs.version }}
+          path: build/nesusfsm_*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Build release notes from CHANGELOG
+        run: |
+          set -eux
+          tag="${GITHUB_REF_NAME}"
+          {
+            printf 'NeSuSFSM %s\n' "$tag"
+            awk -v header="## [${tag}]" '
+              $0 == header { found = 1; next }
+              found && /^## / { exit }
+              found { print }
+              END { if (!found) exit 2 }
+            ' CHANGELOG.md | sed '1{/^$/d;}'
+          } > release-notes.md
+          test -s release-notes.md
+          head -20 release-notes.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: NeSuSFSM ${{ github.ref_name }}
+          body_path: release-notes.md
+          files: dist/*.zip
+          fail_on_unmatched_files: true
